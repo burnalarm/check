@@ -1,0 +1,26 @@
+name: False positive / wrong estimate
+description: A check flagged something it shouldn't have, or a $ estimate is off.
+labels: ["false-positive"]
+body:
+  - type: input
+    id: check
+    attributes:
+      label: Check ID
+      description: Shown as `id:` in the text report, e.g. `ec2.unexpected_regions`
+    validations:
+      required: true
+  - type: textarea
+    id: finding
+    attributes:
+      label: The finding (redacted)
+      description: Paste the finding from `--format markdown --redact`.
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it wrong?
+      description: What's actually going on in the account? For price issues, link the AWS pricing page.
+    validations:
+      required: true

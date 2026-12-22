@@ -1,0 +1,68 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BurnAlarmCheckCostGuardrails",
+      "Effect": "Allow",
+      "Action": [
+        "budgets:ViewBudget",
+        "ce:GetAnomalyMonitors",
+        "ce:GetAnomalySubscriptions",
+        "organizations:DescribeOrganization"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "BurnAlarmCheckDetection",
+      "Effect": "Allow",
+      "Action": [
+        "cloudtrail:DescribeTrails",
+        "cloudtrail:GetTrailStatus",
+        "cloudtrail:GetEventSelectors",
+        "guardduty:ListDetectors",
+        "guardduty:GetDetector"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "BurnAlarmCheckIam",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetAccountSummary",
+        "iam:ListUsers",
+        "iam:ListAccessKeys",
+        "iam:GetAccessKeyLastUsed",
+        "iam:ListAttachedUserPolicies",
+        "iam:ListGroupsForUser",
+        "iam:ListAttachedGroupPolicies"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "BurnAlarmCheckResources",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeRegions",
+        "ec2:DescribeInstances",
+        "ec2:DescribeVpcs",
+        "ec2:DescribeVolumes",
+        "ec2:DescribeAddresses",
+        "ec2:DescribeNatGateways",
+        "ec2:DescribeSnapshots",
+        "rds:DescribeDBInstances",
+        "sagemaker:ListEndpoints",
+        "sagemaker:DescribeEndpoint",
+        "sagemaker:DescribeEndpointConfig",
+        "sagemaker:ListNotebookInstances",
+        "sagemaker:ListTrainingJobs",
+        "bedrock:ListProvisionedModelThroughputs",
+        "es:ListDomainNames",
+        "es:DescribeDomains",
+        "cloudwatch:ListMetrics",
+        "cloudwatch:GetMetricStatistics",
+        "servicequotas:GetServiceQuota"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

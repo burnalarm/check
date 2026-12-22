@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 24 matches AWS CloudShell; 22 is the oldest supported version.
+        node-version: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - name: Type check and run the tests (offline; no AWS credentials needed)
+        run: npm test
+      - name: Validate iam-policy.json
+        run: node -e "JSON.parse(require('fs').readFileSync('iam-policy.json', 'utf8'))"
+      - name: Pack and run the package the way users do
+        run: |
+          npm pack
+          cd "$RUNNER_TEMP"
+          npx --yes --package "$GITHUB_WORKSPACE"/burnalarm-check-*.tgz burnalarm-check --list-checks
+          npx --yes --package "$GITHUB_WORKSPACE"/burnalarm-check-*.tgz burnalarm-check --version

@@ -1,0 +1,26 @@
+name: New check idea
+description: Suggest a bill-shock risk the scanner should detect.
+labels: ["new-check"]
+body:
+  - type: textarea
+    id: risk
+    attributes:
+      label: What's the risk?
+      description: What resource or configuration causes surprise spend, and roughly how much ($/hour or $/month)?
+    validations:
+      required: true
+  - type: textarea
+    id: detect
+    attributes:
+      label: How could it be detected (read-only)?
+      description: Which Describe/List/Get APIs would show it? Any false-positive traps?
+  - type: textarea
+    id: fix
+    attributes:
+      label: What's the fix?
+      description: The CLI command or console path you'd recommend.
+  - type: textarea
+    id: story
+    attributes:
+      label: Real-world story (optional)
+      description: A public incident or write-up we can link to.
