@@ -1,7 +1,7 @@
 // The plain-English bill: which days it reads, what it says, and what happens when it can't be read.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildBill, describeBill, KINDS, money, periods, type Cost } from "../src/bill.ts";
+import { buildBill, buildCredits, describeBill, KINDS, money, periods, type Cost } from "../src/bill.ts";
 import { CHECKS } from "../src/checks.ts";
 import { renderJson, renderMarkdown, renderText } from "../src/render.ts";
 import { costAlerts, type Report } from "../src/report.ts";
@@ -76,12 +76,49 @@ test("a charge that went away explains a drop", () => {
 
 test("offsetting changes aren't hidden by a steady total", () => {
   const t = describe([cost(RDS, "InstanceUsage:x", 90), cost(COMPUTE, "BoxUsage:x", 50)], [cost(RDS, "InstanceUsage:x", 50), cost(COMPUTE, "BoxUsage:x", 90)]);
-  assert.ok(t.headline.includes("about the same as") && t.changed!.includes("total barely moved"));
+  assert.ok(t.headline.includes("about the same as"));
+  assert.equal(t.changed, 'the total barely moved, but Databases (RDS) (AWS calls it "InstanceUsage:x") went up $40, and Servers (EC2) (AWS calls it "BoxUsage:x") went down $40.');
 });
 
 test("one charge that rose more than the total did", () => {
   const t = describe([cost(RDS, "InstanceUsage:x", 150), cost(COMPUTE, "BoxUsage:x", 50)], [cost(RDS, "InstanceUsage:x", 50), cost(COMPUTE, "BoxUsage:x", 90)]);
-  assert.ok(t.changed!.startsWith("this went up $100, while other charges went down: Databases"));
+  assert.equal(t.changed, 'Databases (RDS) (AWS calls it "InstanceUsage:x") went up $100. Everything else went down $40 overall.');
+});
+
+test("two charges that rose are both named when others fell", () => {
+  const t = describe(
+    [cost("AmazonCloudWatch", "a", 1009), cost(RDS, "Multi-AZUsage:x", 624), cost("AWS Lambda", "b", 131), cost("Amazon Neptune", "InstanceUsage:db.r5.large", 260), cost("Other", "c", 646)],
+    [cost("AmazonCloudWatch", "a", 815), cost(RDS, "Multi-AZUsage:x", 366), cost("AWS Lambda", "b", 172), cost("Amazon Neptune", "InstanceUsage:db.r5.large", 260), cost("Other", "c", 870)]);
+  assert.equal(t.changed, 'Databases (RDS) (AWS calls it "Multi-AZUsage:x") went up $258, and Logs and monitoring (CloudWatch) (AWS calls it "a") went up $194. Everything else went down $265 overall.');
+  assert.ok(t.rows.some((r) => r.name === "Graph databases (Neptune)" && r.text.includes("Nearly all of this is for keeping them running")));
+});
+
+test("two charges behind the same increase are both named", () => {
+  const t = describe([cost(RDS, "x", 160), cost("AmazonCloudWatch", "y", 90)], [cost(RDS, "x", 100), cost("AmazonCloudWatch", "y", 50)]);
+  assert.equal(t.changed, 'most of the increase is Databases (RDS) (AWS calls it "x"), up $60. Next is Logs and monitoring (CloudWatch) (AWS calls it "y"), up $40.');
+});
+
+test("credits are shown, with what's left to pay", () => {
+  const credits = (rows: Cost[], total = 2670) => describeBill(buildBill([cost("AmazonCloudWatch", "x", total)], [], DECEMBER, "USD", false, buildCredits(rows)));
+  const t = credits([cost("Credit", "AmazonCloudWatch", -39.84)]);
+  assert.equal(t.credits, "AWS then took $40 off in credits, nearly all for Logs and monitoring (CloudWatch). So for these days you'd pay about $2,630, before tax.");
+  assert.ok(t.notes[0]!.startsWith("Amounts are before tax and credits."));
+  assert.equal(credits([cost("Credit", "A", -20), cost("Refund", "B", -20)]).credits, "AWS then took $40 off in credits and refunds. So for these days you'd pay about $2,630, before tax.");
+  assert.ok(credits([cost("Credit", "A", -50)], 50).credits!.includes("you'd pay nothing"));
+  const none = credits([]);
+  assert.equal(none.credits, undefined);
+  assert.ok(none.notes[0]!.includes("There were no credits or refunds"));
+});
+
+test("without the credits lookup, the bill still shows and says so", async () => {
+  const rows = bill([[RDS, "InstanceUsage:x", 10, 10]]);
+  const report = await runAll(healthyWorld().on("ce:GetCostAndUsage", (r: string, p: any) => { if (p.Filter.Dimensions) throw awsError("InternalError"); return rows(r, p); }));
+  assert.ok(renderText(report).replace(/\s+/g, " ").includes("We couldn't check for credits"));
+  assert.equal(JSON.parse(renderJson(report)).bill.credits, null);
+});
+
+test("amounts are rounded once", () => {
+  assert.equal(describe([cost("AWS Key Management Service", "x", 121.4998)], []).rows[0]!.amount, "$121");
 });
 
 test("an unknown charge is shown by AWS's name, and counted as unexplained", () => {
@@ -117,7 +154,7 @@ test("the demo bill comes first in the text and Markdown reports, and points to 
   assert.ok(md.indexOf("### Your bill, in plain English") < md.indexOf("### What could make it jump"));
   for (const out of [text.replace(/\s+/g, " "), md]) assert.ok(out.includes("one very expensive server is running. Details are in the findings below.") && out.includes("BoxUsage:g5.12xlarge"));
   const data = JSON.parse(renderJson(report));
-  assert.deepEqual([data.bill.available, data.bill.start, data.bill.end, data.bill.currency, data.bill.lines[0].id], [true, "2026-12-01", "2026-12-18", "USD", "servers"]);
+  assert.deepEqual([data.bill.available, data.bill.start, data.bill.end, data.bill.currency, data.bill.lines[0].id, data.bill.credits], [true, "2026-12-01", "2026-12-18", "USD", "servers", -38.61]);
   assert.deepEqual(data.cost_alerts, { on: 2, of: 3, missing: ["a budget for AI"] });
 });
 
@@ -125,11 +162,12 @@ test("the bill doesn't change the score", async () => {
   assert.equal((await runAll(demoWorld())).score, (await runAll(demoWorld(), { bill: false })).score);
 });
 
-test("a scan makes two bill lookups, without tax, credits or refunds", async () => {
+test("a scan makes three bill lookups: two without tax, credits or refunds, and one for credits", async () => {
   const world = demoWorld();
   await runAll(world);
-  assert.equal(lookups(world).length, 2);
-  for (const { params } of lookups(world)) assert.deepEqual(params.Filter.Not.Dimensions, { Key: "RECORD_TYPE", Values: ["Credit", "Refund", "Tax"] });
+  const filters = lookups(world).map((c) => c.params.Filter);
+  assert.deepEqual(filters.filter((f) => f.Not).map((f) => f.Not.Dimensions), Array(2).fill({ Key: "RECORD_TYPE", Values: ["Credit", "Refund", "Tax"] }));
+  assert.deepEqual(filters.filter((f) => !f.Not), [{ Dimensions: { Key: "RECORD_TYPE", Values: ["Credit", "Refund"] } }]);
 });
 
 test("no bill lookups with --no-bill, chosen checks or --redact", async () => {
@@ -137,7 +175,7 @@ test("no bill lookups with --no-bill, chosen checks or --redact", async () => {
     const world = demoWorld();
     const report = await runAll(world, options);
     assert.equal(lookups(world).length, 0);
-    assert.ok(!renderText(report).includes("$1,418"));
+    assert.ok(!renderText(report).includes("$1,474"));
   }
   assert.ok(!renderText(await runAll(demoWorld(), { bill: false })).includes("PLAIN ENGLISH"));
   assert.ok(renderText(await runAll(demoWorld(), { redact: true })).includes("Left out because of --redact"));
@@ -150,7 +188,7 @@ test("a bill on several pages is added up, but never past five pages", async () 
   assert.ok(report.bill && "bill" in report.bill && report.bill.bill.total === 3);
   world = healthyWorld().on("ce:GetCostAndUsage", () => page([[RDS, "InstanceUsage:x", 1, 1]], "more"));
   assert.ok(unavailable(await runAll(world))!.includes("too many different charges"));
-  assert.equal(lookups(world).length, 10);
+  assert.equal(lookups(world).length, 11);
 });
 
 test("a bill that can't be read says why, and the scan carries on", async () => {
@@ -190,4 +228,23 @@ test("AWS's own alerts: counts only what applies and could be checked", async ()
 
 test("every check says what it means in plain words", () => {
   for (const c of CHECKS) assert.ok(c.plain.endsWith(".") && !/\b(SCP|IAM|MFA|NAT|EBS|RDS)\b/.test(c.plain), c.id);
+});
+
+test("databases: idle ones come first, and every other one says if it's used", async () => {
+  const db = (DBInstanceIdentifier: string, DBInstanceClass: string, Engine: string, MultiAZ = false) => ({ DBInstanceIdentifier, DBInstanceClass, Engine, MultiAZ, DBInstanceStatus: "available", AllocatedStorage: 0 });
+  const world = healthyWorld()
+    .perRegion("rds:DescribeDBInstances", { "us-east-1": { DBInstances: [db("busy", "db.r6g.large", "mysql", true), db("graph", "db.r5.large", "neptune"), db("quiet", "db.r6g.large", "postgres", true), db("flex", "db.serverless", "aurora-postgresql")] } })
+    .on("cloudwatch:GetMetricStatistics", (_: string, p: any) => {
+      const id = p.Dimensions[0].Value;
+      return { Datapoints: id === "graph" ? [] : [{ Maximum: id === "busy" ? 5 : 0 }] };
+    });
+  const f = (await runAll(world)).findings.find((x) => x.id === "rds.idle_instances")!;
+  assert.equal(f.summary, "2 of 4 database instance(s) had zero connections in the last 7 days.");
+  assert.deepEqual(f.resources, [
+    "us-east-1  quiet  db.r6g.large postgres multi-AZ  ~$328/mo  [IDLE: 0 connections in 7d]",
+    "us-east-1  flex  db.serverless aurora-postgresql  cost varies with use  [IDLE: 0 connections in 7d]",
+    "us-east-1  busy  db.r6g.large mysql multi-AZ  ~$314/mo  [in use]",
+    "us-east-1  graph  db.r5.large neptune  ~$254/mo  [can't tell if it's used]",
+  ]);
+  assert.equal(f.lowerBound, true);
 });

@@ -34,17 +34,19 @@ npx --yes @burnalarm/check
 From the simulated "messy startup" account used in the test suite (`npm run sample`):
 
 ```text
-BurnAlarm Check v0.2.0 · your AWS bill explained, and what could make it jump (read-only)
+BurnAlarm Check v0.2.1 · your AWS bill explained, and what could make it jump (read-only)
 Account 1234••••9012 · 4 regions · 23 checks · 0.3s · 2026-12-20T12:00:00Z
 
 YOUR BILL, IN PLAIN ENGLISH
-  December 1–18: $1,418. That's $1,047 more than the same days last month.
+  December 1–18: $1,474. That's $1,047 more than the same days last month.
+  AWS then took $39 off in credits, nearly all for AI models (Bedrock). So for these days you'd pay
+  about $1,436, before tax.
 
   $1,039  Servers (EC2)
           You pay for all the time they're on, busy or not. Stopping one stops this charge, but not
           the one for its disk. Up $1,021 from last month.
-    $229  Databases (RDS)
-          Most run all day, so expect this every month. $212 of this is for keeping them running,
+    $285  Databases (RDS)
+          Most run all day, so expect this every month. $268 of this is for keeping them running,
           used or not. About the same as last month.
      $39  Network gateways (NAT gateways)
           They let private servers reach the internet. Nearly all of this is just for having them,
@@ -54,18 +56,15 @@ YOUR BILL, IN PLAIN ENGLISH
      $34  Server disks (EBS)
           You pay for the full size of each disk, even if it's empty or its server is off. About the
           same as last month.
-     $14  Disk backups (EBS snapshots)
-          Old ones keep costing money until someone deletes them. About the same as last month.
-     $25  Everything else
-          7 smaller charges.
+     $39  Everything else
+          8 smaller charges.
 
   What changed: almost all of the increase is Servers (EC2) (AWS calls it "BoxUsage:g5.12xlarge"),
   up $1,021.
   Worth a look: At least one very expensive server is running. Details are in the findings below.
 
   We could explain 99% of this bill. We don't have a plain explanation yet for: AWS IoT Core.
-  Leaves out tax, credits and refunds (if you have credits, you'll pay less than this), and the last
-  two days, which AWS is still adding up.
+  Amounts are before tax and credits. Leaves out the last two days, which AWS is still adding up.
 
 AWS'S OWN COST ALERTS: 2 of 3 set up (missing: a budget for AI)
 
@@ -73,7 +72,7 @@ WHAT COULD MAKE IT JUMP
 ╭──────────────────────────────────────────────────────╮
 │  SCORE  38/100    GRADE   F     RISK  SEVERE         │
 │  0 critical · 3 high · 5 medium · 4 low · 9 passed   │
-│  ~$5,465/mo running on flagged resources (estimate)  │
+│  ~$5,470/mo running on flagged resources (estimate)  │
 ╰──────────────────────────────────────────────────────╯
 
 FINDINGS
@@ -106,17 +105,19 @@ This was a one-time check. We're building the weekly version: your bill in plain
 <summary><b>Full sample report</b> (all findings, passed checks and the top 3 fixes)</summary>
 
 ```text
-BurnAlarm Check v0.2.0 · your AWS bill explained, and what could make it jump (read-only)
+BurnAlarm Check v0.2.1 · your AWS bill explained, and what could make it jump (read-only)
 Account 1234••••9012 · 4 regions · 23 checks · 0.3s · 2026-12-20T12:00:00Z
 
 YOUR BILL, IN PLAIN ENGLISH
-  December 1–18: $1,418. That's $1,047 more than the same days last month.
+  December 1–18: $1,474. That's $1,047 more than the same days last month.
+  AWS then took $39 off in credits, nearly all for AI models (Bedrock). So for these days you'd pay
+  about $1,436, before tax.
 
   $1,039  Servers (EC2)
           You pay for all the time they're on, busy or not. Stopping one stops this charge, but not
           the one for its disk. Up $1,021 from last month.
-    $229  Databases (RDS)
-          Most run all day, so expect this every month. $212 of this is for keeping them running,
+    $285  Databases (RDS)
+          Most run all day, so expect this every month. $268 of this is for keeping them running,
           used or not. About the same as last month.
      $39  Network gateways (NAT gateways)
           They let private servers reach the internet. Nearly all of this is just for having them,
@@ -126,18 +127,15 @@ YOUR BILL, IN PLAIN ENGLISH
      $34  Server disks (EBS)
           You pay for the full size of each disk, even if it's empty or its server is off. About the
           same as last month.
-     $14  Disk backups (EBS snapshots)
-          Old ones keep costing money until someone deletes them. About the same as last month.
-     $25  Everything else
-          7 smaller charges.
+     $39  Everything else
+          8 smaller charges.
 
   What changed: almost all of the increase is Servers (EC2) (AWS calls it "BoxUsage:g5.12xlarge"),
   up $1,021.
   Worth a look: At least one very expensive server is running. Details are in the findings below.
 
   We could explain 99% of this bill. We don't have a plain explanation yet for: AWS IoT Core.
-  Leaves out tax, credits and refunds (if you have credits, you'll pay less than this), and the last
-  two days, which AWS is still adding up.
+  Amounts are before tax and credits. Leaves out the last two days, which AWS is still adding up.
 
 AWS'S OWN COST ALERTS: 2 of 3 set up (missing: a budget for AI)
 
@@ -145,7 +143,7 @@ WHAT COULD MAKE IT JUMP
 ╭──────────────────────────────────────────────────────╮
 │  SCORE  38/100    GRADE   F     RISK  SEVERE         │
 │  0 critical · 3 high · 5 medium · 4 low · 9 passed   │
-│  ~$5,465/mo running on flagged resources (estimate)  │
+│  ~$5,470/mo running on flagged resources (estimate)  │
 ╰──────────────────────────────────────────────────────╯
 
 FINDINGS
@@ -174,10 +172,10 @@ FINDINGS
                 from starting servers that cost $1,000 an hour.
            id:  iam.admin_keys
 
- MEDIUM    At least one database is running, but nothing has connected to it for a week.  ~$125/mo
-           Idle RDS instances: 1 RDS instance(s) had zero connections in the last 7 days.
-           • us-west-2  staging-db  db.m5.large mysql  ~$125/mo  [0 connections in 7d]
-           • us-east-1  prod-db  db.r6g.large postgres multi-AZ  ~$262/mo
+ MEDIUM    At least one database is running, but nothing has connected to it for a week.  ~$131/mo
+           Idle RDS instances: 1 of 2 database instance(s) had zero connections in the last 7 days.
+           • us-west-2  staging-db  db.m5.large mysql  ~$131/mo  [IDLE: 0 connections in 7d]
+           • us-east-1  prod-db  db.r6g.large postgres multi-AZ  ~$352/mo  [in use]
            why: A database charges for all the time it's running, whether or not anything uses it.
                 No connections for 7 days usually means it was forgotten. Keeping a standby copy
                 (Multi-AZ) doubles the cost.
@@ -302,7 +300,8 @@ JSON (`--format json`).
 
 - It compares this month so far with the same days last month. In the first four days of a month, it compares the last two full months instead.
 - It leaves out the last two days, because AWS is still adding up their costs. Something you started today won't be in the bill yet, but the checks below can still find it.
-- It leaves out tax, credits and refunds, so it shows what your account uses, not exactly what your card is charged.
+- The amounts are before tax, credits and refunds, so they show what your account uses. If AWS took off any credits or refunds, the line under the total says how much, and what's left to pay before tax.
+- Cost Explorer's own page subtracts credits and refunds unless you filter them out, so its total can be lower than the first one here.
 - In the management account of an AWS Organization, it covers every account in the organization.
 - It never changes your score. If the bill can't be read, the report says why and the checks run as usual.
 
@@ -336,7 +335,7 @@ To leave the bill out, use `--no-bill`.
 | `bedrock.provisioned_throughput` | HIGH | Provisioned Throughput billing hourly (lower-bound estimate per model unit). |
 | `opensearch.domains` | INFO | OpenSearch domains and their 24/7 instance cost. |
 | **Idle & waste** | | |
-| `rds.idle_instances` | MEDIUM | RDS instances with zero connections for 7 days. Every other instance is listed with its class and estimated cost. |
+| `rds.idle_instances` | MEDIUM | RDS instances with zero connections for 7 days. Every other instance is listed too, marked as in use or as one we can't tell about (Neptune doesn't report connections). |
 | `vpc.nat_gateways` | MEDIUM | NAT gateways with no traffic for 7 days. Busy ones show their ~$33/mo baseline. |
 | `ebs.unattached_volumes` | LOW / MEDIUM | Unattached volumes, with monthly cost (MEDIUM above $100/mo). |
 | `ec2.idle_elastic_ips` | LOW | Unassociated Elastic IPs ($3.65/mo each). |
@@ -346,7 +345,7 @@ To leave the bill out, use `--no-bill`.
 | `regions.enabled_vs_used` | LOW / INFO | Opt-in regions that are enabled but unused, plus an enabled-vs-used summary. |
 | `account.spend_limits` | INFO | Whether AWS's Sep 2026 **spend limits** can even apply to you. They don't once Organizations is enabled, and classic accounts never get them. |
 
-Dollar figures come from a small embedded price table (approximate us-east-1 on-demand list prices, `PRICES_AS_OF` in [`src/prices.ts`](src/prices.ts)). They are labelled as estimates everywhere. Managed-service prices (RDS, SageMaker, OpenSearch) are approximated from EC2 equivalents. PRs that refresh the table are very welcome.
+Dollar figures come from a small embedded price table (approximate us-east-1 on-demand list prices, `PRICES_AS_OF` in [`src/prices.ts`](src/prices.ts)). They are labelled as estimates everywhere. Common RDS, Aurora, Neptune and DocumentDB instances use their own list prices, without I/O or shared storage. Other managed-service prices (SageMaker, OpenSearch, less common databases) are approximated from EC2 equivalents. PRs that refresh the table are very welcome.
 
 ---
 
@@ -399,7 +398,7 @@ npx @burnalarm/check --list-checks
 - uses: actions/setup-node@v4
   with:
     node-version: 24
-- run: npx --yes @burnalarm/check@0.2.0 --format markdown --no-bill --no-cta --fail-under C >> "$GITHUB_STEP_SUMMARY"
+- run: npx --yes @burnalarm/check@0.2.1 --format markdown --no-bill --no-cta --fail-under C >> "$GITHUB_STEP_SUMMARY"
 ```
 
 `--no-bill` keeps your spending out of the build summary, which anyone can read in a public repository. Add `--redact` there too, to hide resource names.
@@ -532,15 +531,15 @@ No. Every API call goes through a guard that raises an error, before any request
 No. The scanner talks only to AWS APIs from wherever you run it, and prints to your terminal. It has no telemetry and makes no network calls to anyone but AWS.
 
 **Does it cost anything to run?**
-About $0.04. AWS charges $0.01 for each Cost Explorer request, and a scan usually makes four: two for the bill, and two for the anomaly-alert check. A very large bill can take a few more, up to $0.12 in total. `--no-bill` brings it down to $0.02. A few CloudWatch `GetMetricStatistics` calls cost fractions of a cent.
+About $0.05. AWS charges $0.01 for each Cost Explorer request, and a scan usually makes five: three for the bill, and two for the anomaly-alert check. A very large bill can take a few more, up to $0.13 in total. `--no-bill` brings it down to $0.02. A few CloudWatch `GetMetricStatistics` calls cost fractions of a cent.
 
 **Will it print my secrets?**
 No. It never reads secret keys. Access key IDs are shown as `AKIA…WXYZ`, and the account ID is masked unless you pass `--show-account-id`. Use `--redact` to hash resource IDs and names, and leave out your bill, before posting a report publicly.
 
 **Is running it with `npx` safe?**
 `npx` downloads the package from npm and runs it. The package holds only the compiled code from [`src/`](src), unminified, plus `iam-policy.json`. Its dependencies are the official `@aws-sdk/*` clients. To read exactly what will run before running it:
-`npm pack @burnalarm/check@0.2.0 && tar xzf burnalarm-check-0.2.0.tgz && less package/dist/*.js`.
-Pin a version (`npx @burnalarm/check@0.2.0`) for automation.
+`npm pack @burnalarm/check@0.2.1 && tar xzf burnalarm-check-0.2.1.tgz && less package/dist/*.js`.
+Pin a version (`npx @burnalarm/check@0.2.1`) for automation.
 
 **Why the `@`?**
 `@burnalarm` is the project's npm scope, which only the project can publish to. Type it as shown: without the `@`, npm reads `burnalarm/check` as the address of a GitHub repository and fetches that instead.

@@ -70,7 +70,9 @@ export function renderText(report: Report, { color = false, cta = true, showAcco
       out.push(wrap("Not shown: " + report.bill.unavailable, 100, "  ", "  "), "");
     } else {
       const bill = describeBill(report.bill.bill, report.findings);
-      out.push("  " + s(bill.headline, "bold"), "");
+      out.push("  " + s(bill.headline, "bold"));
+      if (bill.credits) out.push(wrap(bill.credits, 100, "  ", "  "));
+      out.push("");
       const width = Math.max(0, ...bill.rows.map((r) => r.amount.length));
       const margin = " ".repeat(width + 4);
       for (const r of bill.rows) {
@@ -183,7 +185,7 @@ export function renderMarkdown(report: Report, { cta = true, showAccountId = fal
       out.push("Not shown: " + report.bill.unavailable, "");
     } else {
       const bill = describeBill(report.bill.bill, report.findings);
-      out.push(`**${bill.headline}**`, "");
+      out.push(`**${bill.headline}**${bill.credits ? " " + bill.credits : ""}`, "");
       if (bill.rows.length) {
         out.push("| Cost | What it is |", "|---:|---|");
         for (const r of bill.rows) out.push(`| ${r.amount} | **${mdEscape(r.name)}**: ${mdEscape(r.text)} |`);
@@ -238,9 +240,10 @@ function billJson(report: Report) {
   const { bill } = report.bill;
   const { headline, changed, look } = describeBill(bill, report.findings);
   return {
-    available: true, start: bill.start, end: bill.end, currency: bill.currency, total: bill.total, previous_total: bill.previousTotal,
+    available: true, start: bill.start, end: bill.end, currency: bill.currency, total: round(bill.total, 2), previous_total: round(bill.previousTotal, 2),
+    credits: bill.credits ? round(bill.credits.amount, 2) : null,
     explained_percent: bill.explainedPercent, whole_organization: bill.wholeOrganization, headline, what_changed: changed ?? null, worth_a_look: look ?? null,
-    lines: bill.lines.map((l) => ({ id: l.id, name: l.name, amount: l.amount, previous: l.previous, explained: l.explained, explanation: l.explanation })),
+    lines: bill.lines.map((l) => ({ id: l.id, name: l.name, amount: round(l.amount, 2), previous: round(l.previous, 2), explained: l.explained, explanation: l.explanation })),
   };
 }
 

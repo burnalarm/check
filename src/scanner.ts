@@ -16,7 +16,7 @@ import { STSClient } from "@aws-sdk/client-sts";
 import type { InitializeMiddleware, MiddlewareStack } from "@smithy/types";
 import { createHash } from "node:crypto";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.2.1";
 
 const CLIENTS = {
   bedrock: BedrockClient, budgets: BudgetsClient, cloudtrail: CloudTrailClient, cloudwatch: CloudWatchClient,

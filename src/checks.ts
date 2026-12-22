@@ -5,8 +5,8 @@ import { DescribeTrailsCommand, GetEventSelectorsCommand, GetTrailStatusCommand,
 import { age, ageDays, hourly, maskKey, number, usd } from "./format.ts";
 import * as inv from "./inventory.ts";
 import {
-  BEDROCK_PT_MIN_HOURLY_PER_UNIT, ebsMonthly, ec2Hourly, GPU_FAMILY, HOURS_PER_MONTH, isExpensiveInstance, NAT_HOURLY, NAT_PER_GB,
-  OPENSEARCH_MULTIPLIER, prefixedHourly, PUBLIC_IPV4_HOURLY, RDS_MULTIPLIER, RDS_STORAGE_GB_MONTH, SAGEMAKER_MULTIPLIER, SNAPSHOT_GB_MONTH,
+  BEDROCK_PT_MIN_HOURLY_PER_UNIT, databaseHourly, ebsMonthly, ec2Hourly, GPU_FAMILY, HOURS_PER_MONTH, isExpensiveInstance, NAT_HOURLY, NAT_PER_GB,
+  OPENSEARCH_MULTIPLIER, prefixedHourly, PUBLIC_IPV4_HOURLY, RDS_STORAGE_GB_MONTH, SAGEMAKER_MULTIPLIER, SNAPSHOT_GB_MONTH,
 } from "./prices.ts";
 import { isCostExplorerOff, RegionSweep, SkipCheck, type Scanner } from "./scanner.ts";
 
@@ -387,36 +387,42 @@ async function opensearch(sc: Scanner): Promise<Outcome> {
 async function rds(sc: Scanner): Promise<Outcome> {
   const sweep = await inv.databases(sc);
   sweep.require("rds:DescribeDBInstances");
-  const idle: string[] = [], active: string[] = [];
-  let idleTotal = 0, allTotal = 0;
+  const idle: string[] = [], others: string[] = [];
+  let idleTotal = 0, allTotal = 0, idleUnpriced = false, unpriced = false, unknown = 0;
   for (const [region, dbs] of sweep.entries()) {
     for (const db of dbs) {
       if (!["available", "backing-up", "modifying"].includes(db.DBInstanceStatus ?? "")) continue;
       const cls = db.DBInstanceClass ?? "";
-      const price = prefixedHourly(cls, "db.", "", RDS_MULTIPLIER);
+      const price = databaseHourly(cls, db.Engine);
       let monthly: number | undefined;
       if (price !== undefined) {
-        monthly = price * HOURS_PER_MONTH * (db.MultiAZ ? 2 : 1);
-        if (!(db.Engine ?? "").startsWith("aurora")) monthly += (db.AllocatedStorage || 0) * RDS_STORAGE_GB_MONTH;
+        // Aurora, Neptune and DocumentDB share storage across a cluster, so it isn't known per instance.
+        const storage = /^(aurora|neptune|docdb)/.test(db.Engine ?? "") ? 0 : (db.AllocatedStorage || 0) * RDS_STORAGE_GB_MONTH;
+        monthly = (price * HOURS_PER_MONTH + storage) * (db.MultiAZ ? 2 : 1);
       }
       const id = db.DBInstanceIdentifier ?? "?";
-      const line = `${region}  ${sc.rid(id)}  ${cls} ${db.Engine ?? ""}${db.MultiAZ ? " multi-AZ" : ""}  ${usd(monthly)}/mo`;
+      const line = `${region}  ${sc.rid(id)}  ${cls} ${db.Engine ?? ""}${db.MultiAZ ? " multi-AZ" : ""}  ${monthly === undefined ? "cost varies with use" : `${usd(monthly)}/mo`}`;
       const connections = await inv.metricStat(sc, region, "AWS/RDS", "DatabaseConnections", "DBInstanceIdentifier", id, "Maximum");
       allTotal += monthly ?? 0;
+      unpriced ||= monthly === undefined;
       if (connections === 0) {
-        idle.push(line + "  [0 connections in 7d]");
+        idle.push(line + "  [IDLE: 0 connections in 7d]");
         idleTotal += monthly ?? 0;
+        idleUnpriced ||= monthly === undefined;
       } else {
-        active.push(line);
+        // Neptune, for one, doesn't report connections, so don't call it idle or in use.
+        if (connections === undefined) unknown++;
+        others.push(line + (connections === undefined ? "  [can't tell if it's used]" : "  [in use]"));
       }
     }
   }
   if (idle.length) {
-    return fail(`${idle.length} RDS instance(s) had zero connections in the last 7 days.`,
-      { resources: [...idle, ...active], monthlyUsd: idleTotal, notes: sweep.notes() });
+    return fail(`${idle.length} of ${idle.length + others.length} database instance(s) had zero connections in the last 7 days.`,
+      { resources: [...idle, ...others], monthlyUsd: idleTotal || undefined, lowerBound: idleUnpriced && idleTotal > 0, notes: sweep.notes() });
   }
-  if (active.length) {
-    return info(`${active.length} RDS instance(s), roughly ${usd(allTotal)}/mo; none look idle.`, { resources: active, monthlyUsd: allTotal, notes: sweep.notes() });
+  if (others.length) {
+    return info(`${others.length} database instance(s), ${allTotal ? `roughly ${usd(allTotal, unpriced)}/mo` : "cost varies with use"}; ${unknown ? `we can't tell if ${unknown} of them ${unknown === 1 ? "is" : "are"} used` : "none look idle"}.`,
+      { resources: others, monthlyUsd: allTotal || undefined, lowerBound: unpriced && allTotal > 0, notes: sweep.notes() });
   }
   return pass("No RDS instances running.", { notes: sweep.notes() });
 }

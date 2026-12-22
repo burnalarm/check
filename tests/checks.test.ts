@@ -360,7 +360,7 @@ describe("idle and waste", () => {
     healthy.on("cloudwatch:GetMetricStatistics", { Label: "c", Datapoints: [{ Maximum: 0 }, { Maximum: 0 }] });
     const f = await runCheck(healthy, "rds.idle_instances");
     assert.deepEqual([f.status, f.severity], ["FAIL", "MEDIUM"]);
-    approx(f.monthlyUsd, 0.096 * 1.7 * 730 * 2 + 20 * 0.115);
+    approx(f.monthlyUsd, (0.178 * 730 + 20 * 0.115) * 2);
   });
 
   test("a busy database is worth a look", async () => {

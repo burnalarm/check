@@ -25,7 +25,7 @@ options:
   --checks ID1,ID2              Run only these check ids, without the bill.
   --skip ID1,ID2                Skip these check ids.
   --list-checks                 List all checks and exit.
-  --no-bill                     Leave out the bill (saves about $0.02 in AWS lookup fees).
+  --no-bill                     Leave out the bill (saves about $0.03 in AWS lookup fees).
   --profile NAME                AWS named profile to use.
   --key-age-days N              Max access-key age before flagging (default: 90).
   --snapshot-age-days N         Snapshot age to treat as old (default: 180).

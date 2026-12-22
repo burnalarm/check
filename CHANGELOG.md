@@ -7,6 +7,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
+### Added
+- Credits and refunds: if AWS took any off, the report now says how much and what's left to pay before
+  tax. Before, it only said they were left out, so its total could differ from Cost Explorer's with no
+  explanation. This adds one Cost Explorer lookup ($0.01) to a scan. JSON: `bill.credits`.
+- A plain explanation for Amazon Neptune.
+
+### Fixed
+- "What changed" named only one charge, even when another had risen almost as much. It now names both,
+  and says how much everything else went up or down.
+- The idle database check listed databases in use next to idle ones without saying which was which.
+  Each one is now marked.
+- Database cost estimates were too low, most of all for Neptune. Common RDS, Aurora, Neptune and
+  DocumentDB instances now use AWS's own list prices, and Multi-AZ storage is counted twice, as AWS does.
+- Some amounts were rounded twice, so $121.4998 showed as $122.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added
@@ -51,7 +68,8 @@ All notable changes to this project are documented here. The format follows
 - A read-only guard: any non-`Describe/List/Get/Lookup` call throws an error before a request is signed or sent.
 - Least-privilege `iam-policy.json`.
 
-[Unreleased]: https://github.com/burnalarm/check/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/burnalarm/check/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/burnalarm/check/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/burnalarm/check/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/burnalarm/check/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/burnalarm/check/releases/tag/v0.1.0

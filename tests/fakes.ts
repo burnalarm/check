@@ -119,11 +119,14 @@ export const EMPTY: Record<string, any> = {
   "service-quotas:GetServiceQuota": { Quota: { Value: 32 } },
 };
 
-/** A Cost Explorer answer: rows of [service, usage type, this month, last month]. This month is the later period asked for. */
+/**
+ * A Cost Explorer answer: rows of [service, usage type, this month, last month]. This month is the later period asked for.
+ * Credits are rows of [record type, service, amount], and answer only the lookup that asks for them.
+ */
 export type BillRows = [string, string, number, number][];
-export function bill(rows: BillRows, currentStart = "2026-12-01") {
+export function bill(rows: BillRows, currentStart = "2026-12-01", credits: [string, string, number][] = []) {
   return (_: string, params: Params) => ({
-    ResultsByTime: [{ TimePeriod: params.TimePeriod, Estimated: true, Groups: rows.map(([service, usage, now, before]) => ({
+    ResultsByTime: [{ TimePeriod: params.TimePeriod, Estimated: true, Groups: (params.Filter?.Dimensions ? credits.map(([type, service, amount]): BillRows[number] => [type, service, amount, amount]) : rows).map(([service, usage, now, before]) => ({
       Keys: [service, usage], Metrics: { UnblendedCost: { Amount: String(params.TimePeriod.Start === currentStart ? now : before), Unit: "USD" } },
     })) }],
   });
@@ -164,9 +167,9 @@ export function demoWorld(): World {
   w.on("ce:GetCostAndUsage", bill([
     ["Amazon Elastic Compute Cloud - Compute", "BoxUsage:t3.medium", 17.97, 17.97],
     ["Amazon Elastic Compute Cloud - Compute", "BoxUsage:g5.12xlarge", 1020.96, 0],
-    ["Amazon Relational Database Service", "Multi-AZUsage:db.r6g.large", 141.52, 141.52],
+    ["Amazon Relational Database Service", "Multi-AZUsage:db.r6g.large", 194.4, 194.4],
     ["Amazon Relational Database Service", "RDS:Multi-AZ-GP3-Storage", 13.35, 13.35],
-    ["Amazon Relational Database Service", "USW2-InstanceUsage:db.m5.large", 70.52, 70.52],
+    ["Amazon Relational Database Service", "USW2-InstanceUsage:db.m5.large", 73.87, 73.87],
     ["Amazon Relational Database Service", "USW2-RDS:GP3-Storage", 3.34, 3.34],
     ["EC2 - Other", "NatGateway-Hours", 19.44, 19.44], ["EC2 - Other", "NatGateway-Bytes", 0.46, 0.51],
     ["EC2 - Other", "USW2-NatGateway-Hours", 19.44, 19.44],
@@ -178,8 +181,8 @@ export function demoWorld(): World {
     ["Amazon Simple Storage Service", "TimedStorage-ByteHrs", 4.12, 4.02],
     ["Amazon GuardDuty", "PaidEventsAnalyzed", 1.94, 1.88],
     ["AWS IoT Core", "USE1-ConnectionMinutes", 3.1, 3.1],
-    ["Amazon Route 53", "HostedZone", 0.5, 0.5], ["AWS Cost Explorer", "APIRequest", 0.04, 0],
-  ]));
+    ["Amazon Route 53", "HostedZone", 0.5, 0.5], ["AWS Cost Explorer", "APIRequest", 0.05, 0],
+  ], "2026-12-01", [["Credit", "Amazon Bedrock", -38.61]]));
   // Guardrails: one budget, but no AI budget although Bedrock is used.
   w.on("budgets:DescribeBudgets", { Budgets: [{ BudgetName: "monthly-cap", BudgetType: "COST", TimeUnit: "MONTHLY" }] });
   w.perRegion("cloudwatch:ListMetrics", { "us-east-1": { Metrics: [{ Namespace: "AWS/Bedrock", MetricName: "Invocations" }] } });

@@ -24,8 +24,16 @@ export interface Bill {
   previousTotal: number;
   currency: string;
   lines: BillLine[]; // biggest first
+  credits?: Credits; // undefined if it couldn't be read
   explainedPercent: number;
   wholeOrganization: boolean;
+}
+
+/** What AWS took off this period. The total and the lines are before this. */
+export interface Credits {
+  amount: number; // zero or less
+  kinds: string; // "credits", "refunds" or "credits and refunds"
+  mainly?: string; // the one service that got nearly all of it
 }
 
 /** The bill, or the reason it couldn't be read. */
@@ -68,6 +76,7 @@ export const KINDS: Kind[] = [
   { id: "servers", service: /Elastic Compute Cloud/, usage: /BoxUsage|SpotUsage|DedicatedUsage|HostUsage|HeavyUsage|HostBoxUsage|Reservation/, name: "Servers (EC2)", what: "You pay for all the time they're on, busy or not. Stopping one stops this charge, but not the one for its disk.", check: "ec2.expensive_instances" },
   // Databases
   { id: "databases", service: /Relational Database/, name: "Databases (RDS)", what: "Most run all day, so expect this every month.", part: [/InstanceUsage|Multi-AZUsage|Multi-AZClusterUsage/, "is for keeping them running, used or not"], check: "rds.idle_instances" },
+  { id: "neptune", service: /Neptune/, name: "Graph databases (Neptune)", what: "Databases built for connected data. You pay for all the time they're running, plus storage and requests.", part: [/InstanceUsage/, "is for keeping them running, used or not"] },
   { id: "documentdb", service: /DocumentDB/, name: "Databases (DocumentDB)", what: "You pay for all the time they're running, plus storage." },
   { id: "dynamodb", service: /DynamoDB/, name: "DynamoDB tables", what: "You pay for reads, writes and stored data. Tables with set capacity cost the same when quiet." },
   { id: "elasticache", service: /ElastiCache|MemoryDB/, name: "Caches (ElastiCache)", what: "Fast in-memory storage. You pay for all the time it's running, used or not." },
@@ -136,7 +145,6 @@ export function periods(now: Date) {
 
 // ---- turning costs into lines ----------------------------------------------------------------
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
 const sum = (costs: readonly Cost[]) => costs.reduce((total, c) => total + c.amount, 0);
 
 /** An amount as people write it: cents only when they matter. */
@@ -180,21 +188,34 @@ export function buildLines(current: readonly Cost[], previous: readonly Cost[], 
     const amount = sum(now);
     const biggest = [...now].sort((a, b) => b.amount - a.amount)[0]?.usage;
     return {
-      id, name: kind?.name ?? service, amount: round2(amount), previous: round2(sum(before)), explained: Boolean(kind), driver: driver(now, before), check: kind?.check,
+      id, name: kind?.name ?? service, amount, previous: sum(before), explained: Boolean(kind), driver: driver(now, before), check: kind?.check,
       explanation: kind ? explain(kind, now, amount, currency) : `We don't have a plain explanation for this yet.${biggest ? ` AWS calls the main charge "${biggest}".` : ""}`,
     };
   }).filter((line) => Math.abs(line.amount) >= 0.01 || Math.abs(line.previous) >= 0.01)
     .sort((a, b) => b.amount - a.amount || (a.id < b.id ? -1 : 1));
 }
 
-export function buildBill(current: readonly Cost[], previous: readonly Cost[], when: ReturnType<typeof periods>, currency = "USD", wholeOrganization = false): Bill {
+export function buildBill(current: readonly Cost[], previous: readonly Cost[], when: ReturnType<typeof periods>, currency = "USD", wholeOrganization = false, credits?: Credits): Bill {
   const lines = buildLines(current, previous, currency);
   const size = (list: BillLine[]) => list.reduce((total, l) => total + Math.abs(l.amount), 0);
   const all = size(lines);
   return {
-    start: when.current.Start, end: day(new Date(Date.parse(when.current.End) - 86_400_000)), fullMonth: when.fullMonth, currency, wholeOrganization, lines,
-    total: round2(sum(current)), previousTotal: round2(sum(previous)), explainedPercent: all ? Math.floor((size(lines.filter((l) => l.explained)) / all) * 100 + 1e-9) : 100,
+    start: when.current.Start, end: day(new Date(Date.parse(when.current.End) - 86_400_000)), fullMonth: when.fullMonth, currency, wholeOrganization, lines, credits,
+    total: sum(current), previousTotal: sum(previous), explainedPercent: all ? Math.floor((size(lines.filter((l) => l.explained)) / all) * 100 + 1e-9) : 100,
   };
+}
+
+/** Add up credits and refunds, read as costs with the record type in place of the service. */
+export function buildCredits(costs: readonly Cost[]): Credits | undefined {
+  const amount = sum(costs);
+  if (amount > 0.005) return undefined; // a correction we can't put into words
+  const has = (type: string) => costs.some((c) => c.service === type);
+  const kinds = has("Credit") && has("Refund") ? "credits and refunds" : has("Refund") ? "refunds" : "credits";
+  const services = new Map<string, number>();
+  for (const c of costs) services.set(c.usage, (services.get(c.usage) ?? 0) + c.amount);
+  const [service, size] = [...services].sort((a, b) => a[1] - b[1])[0] ?? [];
+  const mainly = service && size !== undefined && size / amount >= 0.9 ? kindOf(service, "")?.name ?? service : undefined;
+  return { amount, kinds, mainly };
 }
 
 // ---- putting it into words --------------------------------------------------------------------
@@ -202,7 +223,7 @@ export function buildBill(current: readonly Cost[], previous: readonly Cost[], w
 export interface BillRow { amount: string; name: string; text: string }
 
 /** The bill as sentences, the same for every report format. */
-export interface BillText { headline: string; rows: BillRow[]; changed?: string; look?: string; coverage: string; notes: string[] }
+export interface BillText { headline: string; credits?: string; rows: BillRow[]; changed?: string; look?: string; coverage: string; notes: string[] }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const monthOf = (date: string, back = 0) => MONTHS[(Number(date.slice(5, 7)) + 11 - back) % 12]!;
@@ -217,20 +238,37 @@ function lineChange(line: BillLine, currency: string): string {
 function whatChanged(bill: Bill): string | undefined {
   const diff = bill.total - bill.previousTotal;
   const change = (l: BillLine) => l.amount - l.previous;
-  const amount = (l: BillLine) => money(Math.abs(change(l)), bill.currency);
+  const cash = (amount: number) => money(Math.abs(amount), bill.currency);
+  const way = (amount: number) => (amount > 0 ? "up" : "down");
   const named = (l: BillLine) => l.name + (l.driver ? ` (AWS calls it "${l.driver}")` : "");
+  const moved = (l: BillLine) => `${named(l)} went ${way(change(l))} ${cash(change(l))}`;
+  const biggest = [...bill.lines].sort((a, b) => Math.abs(change(b)) - Math.abs(change(a)));
   if (steady(bill)) {
-    const top = [...bill.lines].sort((a, b) => Math.abs(change(b)) - Math.abs(change(a)))[0];
+    const top = biggest[0];
     if (!top || Math.abs(change(top)) < Math.max(5, bill.total * 0.1)) return undefined;
-    return `the total barely moved, but this went ${change(top) > 0 ? "up" : "down"} ${amount(top)}: ${named(top)}.`;
+    const other = biggest.find((l) => change(l) * change(top) < 0 && Math.abs(change(l)) >= Math.abs(change(top)) / 4);
+    return `the total barely moved, but ${moved(top)}${other ? `, and ${moved(other)}` : ""}.`;
   }
-  const direction = Math.sign(diff);
-  const top = [...bill.lines].sort((a, b) => direction * (change(b) - change(a)))[0];
+  const same = biggest.filter((l) => change(l) * diff > 0);
+  const top = same[0];
   if (!top) return undefined;
+  const second = same[1] && Math.abs(change(same[1])) >= Math.abs(change(top)) / 4 ? same[1] : undefined;
+  // Some charges rose while others fell, so a share of the total would mislead. Say what moved, and what's left.
+  if (same.reduce((total, l) => total + change(l), 0) / diff > 1.1) {
+    const rest = diff - change(top) - (second ? change(second) : 0);
+    return `${moved(top)}${second ? `, and ${moved(second)}` : ""}.${rest * diff < 0 ? ` Everything else went ${way(rest)} ${cash(rest)} overall.` : ""}`;
+  }
   const share = change(top) / diff;
-  const [way, opposite, noun] = direction > 0 ? ["up", "down", "increase"] : ["down", "up", "drop"];
-  if (share > 1.1) return `this went ${way} ${amount(top)}, while other charges went ${opposite}: ${named(top)}.`;
-  return `${share >= 0.8 ? "almost all" : share >= 0.5 ? "most" : "the biggest part"} of the ${noun} is ${named(top)}, ${way} ${amount(top)}.`;
+  return `${share >= 0.8 ? "almost all" : share >= 0.5 ? "most" : "the biggest part"} of the ${diff > 0 ? "increase" : "drop"} is ${named(top)}, ${way(diff)} ${cash(change(top))}.`
+    + (second ? ` Next is ${named(second)}, ${way(diff)} ${cash(change(second))}.` : "");
+}
+
+function creditsText(bill: Bill): string | undefined {
+  if (!bill.credits || bill.credits.amount > -0.005) return undefined;
+  const { amount, kinds, mainly } = bill.credits;
+  const net = bill.total + amount;
+  const pay = net >= 0.005 ? `you'd pay about ${money(net, bill.currency)}` : "you'd pay nothing";
+  return `AWS then took ${money(-amount, bill.currency)} off in ${kinds}${mainly ? `, nearly all for ${mainly}` : ""}. So for these days ${pay}, before tax.`;
 }
 
 const steady = (bill: Bill) => Math.abs(bill.total - bill.previousTotal) < Math.max(1, bill.previousTotal * 0.05);
@@ -265,11 +303,12 @@ export function describeBill(bill: Bill, findings: readonly { id: string; status
 
   const unexplained = charged.filter((l) => !l.explained);
   const more = unexplained.length > 3 ? ` and ${unexplained.length - 3} more` : "";
-  const notes = [bill.fullMonth ? "Leaves out tax, credits and refunds. If you have credits, you'll pay less than this. The last few days may still change."
-    : "Leaves out tax, credits and refunds (if you have credits, you'll pay less than this), and the last two days, which AWS is still adding up."];
+  const days = bill.fullMonth ? "The last few days may still change." : "Leaves out the last two days, which AWS is still adding up.";
+  const notes = [bill.credits ? `Amounts are before tax${bill.credits.amount > -0.005 ? ". There were no credits or refunds" : ` and ${bill.credits.kinds}`}. ${days}`
+    : `Amounts are before tax, credits and refunds. We couldn't check for credits. If you have some, you'll pay less than this. ${days}`];
   if (bill.wholeOrganization) notes.push("Covers every account in your organization, not just this one.");
   return {
-    headline, rows, changed: bill.previousTotal < 0.01 ? undefined : whatChanged(bill), look, notes,
+    headline, credits: creditsText(bill), rows, changed: bill.previousTotal < 0.01 ? undefined : whatChanged(bill), look, notes,
     coverage: unexplained.length ? `We could explain ${bill.explainedPercent}% of this bill. We don't have a plain explanation yet for: ${unexplained.slice(0, 3).map((l) => l.name).join(", ")}${more}.`
       : charged.length ? "We could explain all of this bill." : "",
   };
@@ -277,16 +316,19 @@ export function describeBill(bill: Bill, findings: readonly { id: string; status
 
 // ---- reading it from AWS -----------------------------------------------------------------------
 
-/** One period's costs by service and usage type. Each page is one $0.01 request, so stop at 5. */
-async function costs(sc: Scanner, TimePeriod: { Start: string; End: string }): Promise<{ costs: Cost[]; currency?: string }> {
+/**
+ * One period's costs by service and usage type, or its credits and refunds by record type and service.
+ * Each page is one $0.01 request, so stop at 5. Credits fit on one.
+ */
+async function costs(sc: Scanner, TimePeriod: { Start: string; End: string }, credits = false): Promise<{ costs: Cost[]; currency?: string }> {
   const out: Cost[] = [];
   let currency: string | undefined;
   let NextPageToken: string | undefined;
-  for (let page = 0; page < 5; page++) {
+  for (let page = 0; page < (credits ? 1 : 5); page++) {
     const result: GetCostAndUsageCommandOutput = await sc.client("ce", "us-east-1").send(new GetCostAndUsageCommand({
       TimePeriod, Granularity: "MONTHLY", Metrics: ["UnblendedCost"], NextPageToken,
-      GroupBy: [{ Type: "DIMENSION", Key: "SERVICE" }, { Type: "DIMENSION", Key: "USAGE_TYPE" }],
-      Filter: { Not: { Dimensions: { Key: "RECORD_TYPE", Values: ["Credit", "Refund", "Tax"] } } },
+      GroupBy: (credits ? ["RECORD_TYPE", "SERVICE"] : ["SERVICE", "USAGE_TYPE"]).map((Key) => ({ Type: "DIMENSION", Key })),
+      Filter: credits ? { Dimensions: { Key: "RECORD_TYPE", Values: ["Credit", "Refund"] } } : { Not: { Dimensions: { Key: "RECORD_TYPE", Values: ["Credit", "Refund", "Tax"] } } },
     }));
     for (const period of result.ResultsByTime ?? []) {
       for (const group of period.Groups ?? []) {
@@ -308,8 +350,12 @@ async function costs(sc: Scanner, TimePeriod: { Start: string; End: string }): P
 export async function readBill(sc: Scanner, wholeOrganization: () => Promise<boolean>): Promise<BillResult> {
   const when = periods(sc.now);
   try {
-    const [current, previous, whole] = await Promise.all([costs(sc, when.current), costs(sc, when.previous), wholeOrganization().catch(() => false)]);
-    return { bill: buildBill(current.costs, previous.costs, when, current.currency ?? previous.currency, whole) };
+    const [current, previous, credits, whole] = await Promise.all([
+      costs(sc, when.current), costs(sc, when.previous),
+      costs(sc, when.current, true).then((c) => buildCredits(c.costs)).catch(() => undefined), // the bill is still worth showing without it
+      wholeOrganization().catch(() => false),
+    ]);
+    return { bill: buildBill(current.costs, previous.costs, when, current.currency ?? previous.currency, whole, credits) };
   } catch (error) {
     if (isCostExplorerOff(error)) return { unavailable: "Cost Explorer isn't switched on in this account yet. Open it once in the Billing and Cost Management console, then try again a day later." };
     if (isAccessDenied(error)) {

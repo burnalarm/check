@@ -120,7 +120,7 @@ test("bad option values exit 2", async () => {
 
 test("--version and --help", async () => {
   let { code, out } = await run(demoWorld(), ["--version"]);
-  assert.ok(code === 0 && out.includes("0.2.0"));
+  assert.ok(code === 0 && out.includes("0.2.1"));
   ({ code, out } = await run(demoWorld(), ["--help"]));
   assert.ok(code === 0 && out.includes("--fail-under"));
 });

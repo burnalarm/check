@@ -12,7 +12,7 @@ body:
     attributes:
       label: Version
       description: Output of `npx @burnalarm/check --version`
-      placeholder: burnalarm-check 0.2.0
+      placeholder: burnalarm-check 0.2.1
     validations:
       required: true
   - type: dropdown

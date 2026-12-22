@@ -1,6 +1,6 @@
 {
   "name": "@burnalarm/check",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Explains your AWS bill in plain English and finds what could make it jump. Read-only.",
   "keywords": [
     "aws",

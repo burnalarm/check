@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { age, fixed, hourly, maskAccount, maskKey, number, usd, wrap } from "../src/format.ts";
-import { ebsMonthly, ec2Hourly, isExpensiveInstance, OPENSEARCH_MULTIPLIER, prefixedHourly, RDS_MULTIPLIER, round, SAGEMAKER_MULTIPLIER, sizeUnits } from "../src/prices.ts";
+import { databaseHourly, ebsMonthly, ec2Hourly, isExpensiveInstance, OPENSEARCH_MULTIPLIER, prefixedHourly, round, SAGEMAKER_MULTIPLIER, sizeUnits } from "../src/prices.ts";
 
 const approx = (actual: number | undefined, expected: number, rel = 1e-9) =>
   assert.ok(actual !== undefined && Math.abs(actual - expected) <= Math.abs(expected) * rel, `${actual} is not about ${expected}`);
@@ -34,10 +34,8 @@ test("expensive instances", () => {
 });
 
 test("managed service prices", () => {
-  approx(prefixedHourly("db.m5.large", "db.", "", RDS_MULTIPLIER), 0.096 * 1.7);
   approx(prefixedHourly("r6g.large.search", "", ".search", OPENSEARCH_MULTIPLIER), 0.1008 * 1.5);
   approx(prefixedHourly("ml.g5.xlarge", "ml.", "", SAGEMAKER_MULTIPLIER), 1.006 * 1.3);
-  assert.equal(prefixedHourly("db.serverless", "db.", "", RDS_MULTIPLIER), undefined);
 });
 
 test("EBS monthly cost", () => {
@@ -78,4 +76,15 @@ test("rounding matches Python, including exact ties", () => {
 
 test("wrapping breaks only at spaces", () => {
   assert.equal(wrap("aaa bbb-ccc ddd", 9, "> ", "  "), "> aaa\n  bbb-ccc\n  ddd");
+});
+
+test("databases use AWS's price for their engine, not a server's", () => {
+  const cases: [string, string, number][] = [
+    ["db.r5.large", "neptune", 0.348], ["db.r6g.large", "neptune", 0.3287], ["db.t3.medium", "neptune", 0.098], ["db.r6g.large", "postgres", 0.225], ["db.r6g.large", "mysql", 0.215],
+    ["db.r5.xlarge", "aurora-postgresql", 0.58], ["db.r5.xlarge", "docdb", 0.554], ["db.t3.medium", "mariadb", 0.068],
+  ];
+  for (const [type, engine, price] of cases) approx(databaseHourly(type, engine), price);
+  assert.ok(databaseHourly("db.z1d.large", "oracle-ee")! > 0.3); // not in the table, so estimated
+  assert.equal(databaseHourly("db.serverless", "aurora-postgresql"), undefined);
+  assert.equal(databaseHourly(undefined, undefined), undefined);
 });

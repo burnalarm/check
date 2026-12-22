@@ -48,11 +48,25 @@ export const SNAPSHOT_GB_MONTH = 0.05;
 export const NAT_HOURLY = 0.045;
 export const NAT_PER_GB = 0.045;
 export const PUBLIC_IPV4_HOURLY = 0.005;
-export const RDS_MULTIPLIER = 1.7; // db.* is roughly the EC2 equivalent x 1.7
-export const RDS_STORAGE_GB_MONTH = 0.115;
+export const RDS_STORAGE_GB_MONTH = 0.115; // one copy; Multi-AZ keeps two
 export const SAGEMAKER_MULTIPLIER = 1.3; // ml.* is roughly the EC2 equivalent x 1.3
 export const OPENSEARCH_MULTIPLIER = 1.5; // *.search is roughly the EC2 equivalent x 1.5
 export const BEDROCK_PT_MIN_HOURLY_PER_UNIT = 20; // a lower bound: many models cost far more
+
+/** USD per hour for a "large" database in one zone, by engine and family. Other sizes cost in proportion. */
+const RDS_OPEN_SOURCE = {
+  "t3": 0.136, "t4g": 0.129, "m5": 0.171, "m6g": 0.152, "m6i": 0.171, "m7g": 0.168, "m7i": 0.178, "m8g": 0.168,
+  "r5": 0.24, "r6g": 0.215, "r6i": 0.24, "r7g": 0.239, "r7i": 0.25, "r8g": 0.239, "x2g": 0.326,
+};
+const DATABASE_LARGE_HOURLY: Record<string, Record<string, number>> = {
+  "mysql": RDS_OPEN_SOURCE, "mariadb": RDS_OPEN_SOURCE,
+  "postgres": { ...RDS_OPEN_SOURCE, "t3": 0.145, "m5": 0.178, "m6g": 0.159, "m6i": 0.178, "r5": 0.25, "r6g": 0.225, "r6i": 0.25 },
+  "aurora": { "t3": 0.164, "t4g": 0.146, "r5": 0.29, "r6g": 0.26, "r6i": 0.29, "r7g": 0.276, "r7i": 0.29, "r8g": 0.276, "x2g": 0.377 },
+  "neptune": { "t3": 0.196, "t4g": 0.186, "r4": 0.348, "r5": 0.348, "r5d": 0.3977, "r6g": 0.3287, "r6i": 0.348, "r7g": 0.276, "r7i": 0.348, "r8g": 0.276, "x2g": 0.5472 },
+  "docdb": { "t3": 0.156, "t4g": 0.1513, "r4": 0.277, "r5": 0.277, "r6g": 0.2632, "r8g": 0.276 },
+};
+/** For families and engines not listed above: roughly the EC2 equivalent times this. */
+const DATABASE_MULTIPLIER: Record<string, number> = { "aurora": 2.3, "neptune": 2.7, "docdb": 2.2 };
 
 const EXPENSIVE_FAMILY = /^(p\d|g\d|gr\d|trn\d|inf\d|dl\d|f\d|vt\d|x\d|u-|u\d|hpc\d)/i;
 export const GPU_FAMILY = /^(p\d|g\d|gr\d|trn\d|inf\d|dl\d)/i;
@@ -82,13 +96,23 @@ export function ec2Hourly(instanceType: string | undefined): { price?: number; e
   return { price: round(FAMILY_UNIT_PRICE[prefix]! * units, 4), exact: false };
 }
 
-/** Price managed-service types such as db.r6g.large or r6g.large.search from their EC2 equivalent. */
+/** Price managed-service types such as ml.g5.xlarge or r6g.large.search from their EC2 equivalent. */
 export function prefixedHourly(instanceType: string | undefined, prefix: string, suffix: string, multiplier: number): number | undefined {
   let type = (instanceType ?? "").toLowerCase();
   if (prefix && type.startsWith(prefix)) type = type.slice(prefix.length);
   if (suffix && type.endsWith(suffix)) type = type.slice(0, -suffix.length);
   const { price } = ec2Hourly(type);
   return price === undefined ? undefined : round(price * multiplier, 4);
+}
+
+/** Approximate USD per hour for one copy of a database, or undefined if it's charged by use (serverless). */
+export function databaseHourly(instanceClass: string | undefined, engine: string | undefined): number | undefined {
+  const type = (instanceClass ?? "").toLowerCase().replace(/^db\./, "");
+  const name = (engine ?? "").toLowerCase().replace(/^aurora.*/, "aurora");
+  const [family, size] = splitType(type);
+  const large = DATABASE_LARGE_HOURLY[name]?.[family], units = sizeUnits(size);
+  if (large !== undefined && units !== undefined) return round(large * units, 4);
+  return prefixedHourly(type, "", "", DATABASE_MULTIPLIER[name] ?? 1.9);
 }
 
 /** Why this instance type is a surprise-bill risk, or undefined if it isn't. */
