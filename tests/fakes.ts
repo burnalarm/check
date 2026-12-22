@@ -88,6 +88,7 @@ export const EMPTY: Record<string, any> = {
   "budgets:DescribeBudgets": { Budgets: [] },
   "ce:GetAnomalyMonitors": { AnomalyMonitors: [] },
   "ce:GetAnomalySubscriptions": { AnomalySubscriptions: [] },
+  "ce:GetCostAndUsage": { ResultsByTime: [] },
   "cloudtrail:DescribeTrails": { trailList: [] },
   "cloudtrail:GetTrailStatus": { IsLogging: true },
   "cloudtrail:GetEventSelectors": { EventSelectors: [{ ReadWriteType: "All", IncludeManagementEvents: true }] },
@@ -117,6 +118,16 @@ export const EMPTY: Record<string, any> = {
   "opensearch:ListDomainNames": { DomainNames: [] },
   "service-quotas:GetServiceQuota": { Quota: { Value: 32 } },
 };
+
+/** A Cost Explorer answer: rows of [service, usage type, this month, last month]. This month is the later period asked for. */
+export type BillRows = [string, string, number, number][];
+export function bill(rows: BillRows, currentStart = "2026-12-01") {
+  return (_: string, params: Params) => ({
+    ResultsByTime: [{ TimePeriod: params.TimePeriod, Estimated: true, Groups: rows.map(([service, usage, now, before]) => ({
+      Keys: [service, usage], Metrics: { UnblendedCost: { Amount: String(params.TimePeriod.Start === currentStart ? now : before), Unit: "USD" } },
+    })) }],
+  });
+}
 
 export const iamUser = (name: string) => ({ UserName: name, UserId: "AIDA" + name.toUpperCase().padEnd(17, "X").slice(0, 17), Arn: `arn:aws:iam::${ACCOUNT_ID}:user/${name}`, Path: "/", CreateDate: daysAgo(400) });
 export const key = (AccessKeyId: string, createdDays: number, Status = "Active") => ({ AccessKeyId, Status, CreateDate: daysAgo(createdDays) });
@@ -149,6 +160,26 @@ export function healthyWorld(): World {
 /** A realistic, slightly messy startup account, used for the README sample. */
 export function demoWorld(): World {
   const w = healthyWorld();
+  // The bill for December 1-18 matches the resources below. The two servers in ap-southeast-3 started today, so they aren't in it yet.
+  w.on("ce:GetCostAndUsage", bill([
+    ["Amazon Elastic Compute Cloud - Compute", "BoxUsage:t3.medium", 17.97, 17.97],
+    ["Amazon Elastic Compute Cloud - Compute", "BoxUsage:g5.12xlarge", 1020.96, 0],
+    ["Amazon Relational Database Service", "Multi-AZUsage:db.r6g.large", 141.52, 141.52],
+    ["Amazon Relational Database Service", "RDS:Multi-AZ-GP3-Storage", 13.35, 13.35],
+    ["Amazon Relational Database Service", "USW2-InstanceUsage:db.m5.large", 70.52, 70.52],
+    ["Amazon Relational Database Service", "USW2-RDS:GP3-Storage", 3.34, 3.34],
+    ["EC2 - Other", "NatGateway-Hours", 19.44, 19.44], ["EC2 - Other", "NatGateway-Bytes", 0.46, 0.51],
+    ["EC2 - Other", "USW2-NatGateway-Hours", 19.44, 19.44],
+    ["EC2 - Other", "EBS:VolumeUsage.gp3", 27.87, 28.8], ["EC2 - Other", "EBS:VolumeUsage", 5.81, 6],
+    ["EC2 - Other", "EBS:SnapshotUsage", 14.23, 14.1],
+    ["Amazon Virtual Private Cloud", "PublicIPv4:IdleAddress", 2.16, 2.16], ["Amazon Virtual Private Cloud", "PublicIPv4:InUseAddress", 6.48, 6.48],
+    ["Amazon Bedrock", "USE1-Claude-output-tokens", 38.61, 12.08],
+    ["AmazonCloudWatch", "DataProcessing-Bytes", 6.31, 5.9],
+    ["Amazon Simple Storage Service", "TimedStorage-ByteHrs", 4.12, 4.02],
+    ["Amazon GuardDuty", "PaidEventsAnalyzed", 1.94, 1.88],
+    ["AWS IoT Core", "USE1-ConnectionMinutes", 3.1, 3.1],
+    ["Amazon Route 53", "HostedZone", 0.5, 0.5], ["AWS Cost Explorer", "APIRequest", 0.04, 0],
+  ]));
   // Guardrails: one budget, but no AI budget although Bedrock is used.
   w.on("budgets:DescribeBudgets", { Budgets: [{ BudgetName: "monthly-cap", BudgetType: "COST", TimeUnit: "MONTHLY" }] });
   w.perRegion("cloudwatch:ListMetrics", { "us-east-1": { Metrics: [{ Namespace: "AWS/Bedrock", MetricName: "Invocations" }] } });

@@ -7,6 +7,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+### Added
+- **Your bill, in plain English**, at the top of the report: this month so far against the same days
+  last month, what each main charge is, what changed, and how much of the bill it could explain. The
+  explanations are a fixed list in `src/bill.ts`. No AI is involved, and nothing leaves your account.
+  - It needs one more read-only permission, `ce:GetCostAndUsage` (in `iam-policy.json`). Without it,
+    the report says why the bill is missing and the scan carries on.
+  - It adds two Cost Explorer lookups ($0.02) to a scan, or a few more for a very large bill.
+    `--no-bill` turns it off. `--checks` and `--redact` leave it out too.
+  - It never changes the score, the grade or the exit code.
+- A line showing how many of AWS's own cost alerts are set up.
+- JSON: `bill`, `cost_alerts`, and `plain` on each finding. `schema_version` is still 1.
+
+### Changed
+- Each finding now starts with what it means in everyday words. The technical details follow, and
+  the "why" explanations use less jargon.
+
 ## [0.1.1] - 2026-12-22
 
 ### Fixed
@@ -33,6 +51,7 @@ All notable changes to this project are documented here. The format follows
 - A read-only guard: any non-`Describe/List/Get/Lookup` call throws an error before a request is signed or sent.
 - Least-privilege `iam-policy.json`.
 
-[Unreleased]: https://github.com/burnalarm/check/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/burnalarm/check/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/burnalarm/check/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/burnalarm/check/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/burnalarm/check/releases/tag/v0.1.0

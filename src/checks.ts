@@ -8,7 +8,7 @@ import {
   BEDROCK_PT_MIN_HOURLY_PER_UNIT, ebsMonthly, ec2Hourly, GPU_FAMILY, HOURS_PER_MONTH, isExpensiveInstance, NAT_HOURLY, NAT_PER_GB,
   OPENSEARCH_MULTIPLIER, prefixedHourly, PUBLIC_IPV4_HOURLY, RDS_MULTIPLIER, RDS_STORAGE_GB_MONTH, SAGEMAKER_MULTIPLIER, SNAPSHOT_GB_MONTH,
 } from "./prices.ts";
-import { RegionSweep, SkipCheck, type Scanner } from "./scanner.ts";
+import { isCostExplorerOff, RegionSweep, SkipCheck, type Scanner } from "./scanner.ts";
 
 export const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -29,6 +29,7 @@ export interface Check {
   title: string;
   category: string;
   severity: Severity;
+  plain: string; // what a failing check means, for someone who doesn't know AWS
   why: string;
   fix: string;
   run: (sc: Scanner) => Promise<Outcome>;
@@ -77,8 +78,7 @@ async function anomaly(sc: Scanner): Promise<Outcome> {
   const ce = sc.client("ce", "us-east-1");
   const monitors = await allPages((NextPageToken) => ce.send(new GetAnomalyMonitorsCommand({ NextPageToken })), (p) => p.AnomalyMonitors)
     .catch((error: unknown) => {
-      // New accounts get AccessDenied, whatever their IAM policy, until someone opens Cost Explorer.
-      if (error instanceof Error && /not enabled for cost explorer/i.test(error.message)) {
+      if (isCostExplorerOff(error)) {
         throw new SkipCheck("Cost Explorer isn't switched on in this account yet. Open it once in the Billing and Cost Management console, then scan again a day later.");
       }
       throw error;
@@ -551,9 +551,10 @@ export const CHECKS: Check[] = [
     title: "AWS Budgets",
     category: GUARDRAILS,
     severity: "HIGH",
-    why: `Budgets are the cheapest guardrail AWS offers (budgets that only send alerts are free).
-Without one, the first sign of a runaway resource is your card statement. Budget data lags by up to
-~24h, so a budget is a backstop, not a real-time alarm.`,
+    plain: "Nothing will email you when your bill passes a limit.",
+    why: `A budget is AWS's own spending alert, and the kind that only sends emails is free. Without one, the
+first sign of trouble is your card statement. Budgets run on cost data that can be a day old, so they
+catch a slow leak, not a sudden spike.`,
     fix: `aws budgets create-budget --account-id $(aws sts get-caller-identity --query Account --output text) \\
   --budget '{"BudgetName":"monthly-cap","BudgetLimit":{"Amount":"100","Unit":"USD"},"TimeUnit":"MONTHLY","BudgetType":"COST"}' \\
   --notifications-with-subscribers '[{"Notification":{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":80},"Subscribers":[{"SubscriptionType":"EMAIL","Address":"you@example.com"}]},{"Notification":{"NotificationType":"FORECASTED","ComparisonOperator":"GREATER_THAN","Threshold":100},"Subscribers":[{"SubscriptionType":"EMAIL","Address":"you@example.com"}]}]'
@@ -565,9 +566,10 @@ Without one, the first sign of a runaway resource is your card statement. Budget
     title: "Cost Anomaly Detection alerts",
     category: GUARDRAILS,
     severity: "MEDIUM",
-    why: `Cost Anomaly Detection is free and catches spend spikes your budget thresholds miss.
-It is ML-based and runs about three times a day on billing data that can be a day old, so
-it catches a $500/day leak within about a day, not in the first hour. A monitor with no subscription alerts nobody.`,
+    plain: "AWS isn't set to tell you about unusual spending.",
+    why: `This free alert learns what you normally spend and flags what doesn't fit, including jumps too small
+to trip a budget. It checks about three times a day on cost data that can be a day old, so expect it
+to take about a day. A monitor with no subscription alerts nobody.`,
     fix: `aws ce create-anomaly-monitor --anomaly-monitor '{"MonitorName":"all-services","MonitorType":"DIMENSIONAL","MonitorDimension":"SERVICE"}'
 aws ce create-anomaly-subscription --anomaly-subscription '{"SubscriptionName":"daily-anomalies","MonitorArnList":["<MONITOR_ARN_FROM_ABOVE>"],"Subscribers":[{"Type":"EMAIL","Address":"you@example.com"}],"Frequency":"DAILY","ThresholdExpression":{"Dimensions":{"Key":"ANOMALY_TOTAL_IMPACT_ABSOLUTE","Values":["25"],"MatchOptions":["GREATER_THAN_OR_EQUAL"]}}}'
 # Console: Billing and Cost Management > Cost Anomaly Detection`,
@@ -578,10 +580,10 @@ aws ce create-anomaly-subscription --anomaly-subscription '{"SubscriptionName":"
     title: "AI spend budget (Bedrock / AI cost governance)",
     category: GUARDRAILS,
     severity: "MEDIUM",
-    why: `AI spend can climb by thousands of dollars in hours: one publicly reported Bedrock bill
-reached $30K. AWS AI cost governance (launched Dec 2026, free) shows Bedrock, Quick and
-Kiro spend within minutes and can block new Bedrock spend. A Bedrock-filtered budget is
-the classic backstop.`,
+    plain: "You use AI models on AWS, but have no spending alert just for them.",
+    why: `AI costs can climb by thousands of dollars in hours: one publicly reported Bedrock bill reached $30K.
+AWS's free AI cost controls (launched Dec 2026) show Bedrock, Quick and Kiro spending within minutes,
+and can block new Bedrock spending. An ordinary budget that covers only Bedrock also helps, but slower.`,
     fix: `# Console: Billing and Cost Management > set up AI cost governance (free), or a Bedrock budget:
 aws budgets create-budget --account-id $(aws sts get-caller-identity --query Account --output text) \\
   --budget '{"BudgetName":"ai-bedrock-monthly","BudgetLimit":{"Amount":"50","Unit":"USD"},"TimeUnit":"MONTHLY","BudgetType":"COST","CostFilters":{"Service":["Amazon Bedrock"]}}' \\
@@ -594,9 +596,10 @@ aws budgets create-budget --account-id $(aws sts get-caller-identity --query Acc
     title: "CloudTrail multi-region trail",
     category: DETECTION,
     severity: "HIGH",
-    why: `Without a multi-region trail that logs management events, you can't answer "who launched
-this?" after an incident, and you can't alert on expensive API calls in real time. The
-first copy of management events is free; you pay only for S3 storage (usually cents).`,
+    plain: "There's no full record of who did what in your account.",
+    why: `If something expensive appears, you'll want to know who started it and when. CloudTrail keeps that
+record, but only a trail that covers every region keeps all of it. The first copy is free; you pay
+only to store it (usually cents).`,
     fix: `# Console: CloudTrail > Trails > Create trail (multi-region is the default). Or with the CLI:
 aws s3 mb s3://my-cloudtrail-logs-<ACCOUNT_ID>
 # (attach the CloudTrail bucket policy, see: https://docs.aws.amazon.com/awscloudtrail/latest/userguide/create-s3-bucket-policy-for-cloudtrail.html)
@@ -609,9 +612,11 @@ aws cloudtrail start-logging --name management-events`,
     title: "GuardDuty coverage (all regions)",
     category: DETECTION,
     severity: "HIGH",
-    why: `GuardDuty detects crypto-mining, credential exfiltration and API calls from known-bad IPs,
-which is the pattern behind most $10K–$50K leaked-key bills. Attackers deliberately pick
-regions you never look at. Small accounts typically pay a few dollars a month (30-day free trial).`,
+    plain: "AWS's break-in detection is off in some or all regions.",
+    why: `GuardDuty watches for signs of a break-in, such as stolen keys being used or someone mining
+cryptocurrency on your account, which is what's behind most $10K–$50K surprise bills. Attackers pick
+regions you never look at, so it needs to be on in all of them. Small accounts usually pay a few
+dollars a month, after a 30-day free trial.`,
     fix: `for r in $(aws ec2 describe-regions --query 'Regions[].RegionName' --output text); do
   aws guardduty create-detector --enable --region "$r"
 done
@@ -623,8 +628,9 @@ done
     title: "Root user access keys",
     category: CREDENTIALS,
     severity: "CRITICAL",
-    why: `IAM policies and SCPs can't restrict root access keys. A leaked root key means unlimited
-spend in every region and every service. AWS recommends that root have no access keys.`,
+    plain: "Your account's master login has a key that can do anything.",
+    why: `The root user is the account's owner, and nothing can limit what its keys do. If one leaks, whoever
+has it can spend without limit in every region. AWS recommends that root have no access keys.`,
     fix: `# Sign in as the root user > account menu > Security credentials > Access keys >
 # Deactivate, then Delete. (Root keys can't be managed from the CLI as a non-root user.)`,
     run: rootKeys,
@@ -634,8 +640,9 @@ spend in every region and every service. AWS recommends that root have no access
     title: "Root user MFA",
     category: CREDENTIALS,
     severity: "HIGH",
-    why: `A phished root password without MFA gives an attacker billing, every region and every
-service: the worst case for bill shock.`,
+    plain: "Your account's master login is protected by a password alone.",
+    why: `If someone tricks you into giving up that password, they own the account: the billing, every region
+and every service. A second step at sign-in (MFA) stops them.`,
     fix: `# Sign in as the root user > account menu > Security credentials > Multi-factor authentication >
 # Assign MFA device (a passkey or hardware security key is best).`,
     run: rootMfa,
@@ -645,9 +652,10 @@ service: the worst case for bill shock.`,
     title: "Access key age (rotation)",
     category: CREDENTIALS,
     severity: "MEDIUM",
-    why: `Long-lived access keys are the #1 source of leaked-credential bills. They end up in git
-history, laptops, CI logs and AI agent configs. Keys older than 90 days are rarely tracked.
-Leaked keys have produced public bills of $14K in a single day.`,
+    plain: "Some access keys (passwords for programs) haven't been changed in a long time.",
+    why: `Leaked keys are the #1 cause of bills run up by strangers. Keys end up in code history, laptops,
+build logs and AI agent settings, and the older one is, the more places it has been. Leaked keys have
+produced public bills of $14K in a single day.`,
     fix: `# Best: replace user keys with short-lived credentials (IAM Identity Center: \`aws configure sso\`,
 # or IAM roles for workloads). Otherwise rotate:
 aws iam create-access-key --user-name <USER>        # deploy the new key everywhere, then:
@@ -660,8 +668,9 @@ aws iam delete-access-key --user-name <USER> --access-key-id <OLD_KEY_ID>`,
     title: "Admin-level IAM users with access keys",
     category: CREDENTIALS,
     severity: "HIGH",
-    why: `An access key with AdministratorAccess or PowerUserAccess can launch anything, anywhere.
-If it leaks, or an AI coding agent uses it, nothing stops a $1,000/hour GPU fleet.`,
+    plain: "At least one access key can do anything in your account.",
+    why: `If that key leaks, or an AI coding agent makes a mistake with it, nothing stops it from starting
+servers that cost $1,000 an hour.`,
     fix: `# Give humans IAM Identity Center (SSO) and give agents/workloads narrowly scoped roles. Then:
 aws iam detach-user-policy --user-name <USER> --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
 # or deactivate the key:
@@ -673,8 +682,8 @@ aws iam update-access-key --user-name <USER> --access-key-id <KEY_ID> --status I
     title: "Unused active access keys",
     category: CREDENTIALS,
     severity: "LOW",
-    why: `An active key that nobody uses is all risk and no benefit. If it leaks, no one notices,
-because no one is watching it.`,
+    plain: "Some access keys still work, but nobody uses them.",
+    why: `A key nobody uses is all risk and no benefit. If it leaks, no one will notice.`,
     fix: `aws iam update-access-key --user-name <USER> --access-key-id <KEY_ID> --status Inactive
 # Wait a week; if nothing breaks: aws iam delete-access-key --user-name <USER> --access-key-id <KEY_ID>`,
     run: unusedKeys,
@@ -684,9 +693,9 @@ because no one is watching it.`,
     title: "GPU / very large EC2 instances",
     category: EXPENSIVE,
     severity: "HIGH",
-    why: `GPU, accelerator, high-memory, bare-metal and 24xlarge+ instances cost $1–$100+ per hour
-each. They're what AI experiments forget to turn off, and what attackers launch first
-with stolen keys.`,
+    plain: "At least one very expensive server is running.",
+    why: `These cost $1 to $100+ an hour each, busy or not. They're what people forget to turn off after an
+AI experiment, and what attackers start first with stolen keys.`,
     fix: `# Confirm each one is expected. If not:
 aws ec2 stop-instances --region <REGION> --instance-ids <INSTANCE_ID>
 # Prevent recurrences: deny p*/g*/trn*/inf*/x*/*.metal/*24xlarge+ via an SCP or IAM condition on ec2:InstanceType.`,
@@ -697,10 +706,10 @@ aws ec2 stop-instances --region <REGION> --instance-ids <INSTANCE_ID>
     title: "Instances in otherwise-unused regions (leaked-key pattern)",
     category: EXPENSIVE,
     severity: "HIGH",
-    why: `Attackers with leaked keys launch instances in regions you never use, hoping you won't
-look. Instances in a region where the account has no other footprint (only the default
-VPC, no databases) match that pattern. Crypto-mining fleets can run $1K–$50K before the
-bill arrives.`,
+    plain: "Servers are running in a region you don't seem to use.",
+    why: `Attackers with stolen keys start servers in regions you never use, hoping you won't look. We found
+nothing else of yours in this region, such as your own network or a database, which fits that pattern.
+Servers mining cryptocurrency can run up $1K–$50K before the bill arrives.`,
     fix: `# If you don't recognise these instances, treat it as a credential compromise:
 aws cloudtrail lookup-events --region <REGION> --lookup-attributes AttributeKey=EventName,AttributeValue=RunInstances --max-results 20
 # 1) deactivate the access key that launched them  2) terminate the instances
@@ -713,8 +722,9 @@ aws cloudtrail lookup-events --region <REGION> --lookup-attributes AttributeKey=
     title: "SageMaker endpoints, notebooks & training jobs",
     category: EXPENSIVE,
     severity: "MEDIUM",
-    why: `SageMaker real-time endpoints and notebook instances bill every hour they are InService,
-even with zero traffic. A forgotten ml.g5 endpoint costs about $1,000 a month.`,
+    plain: "Machine learning servers are on and charging by the hour.",
+    why: `SageMaker endpoints and notebooks charge for all the time they're on, even with no traffic. A
+forgotten endpoint with a GPU (ml.g5) costs about $1,000 a month.`,
     fix: `aws sagemaker delete-endpoint --region <REGION> --endpoint-name <NAME>          # model and config are kept
 aws sagemaker stop-notebook-instance --region <REGION> --notebook-instance-name <NAME>
 aws sagemaker stop-training-job --region <REGION> --training-job-name <NAME>    # only if unexpected
@@ -726,8 +736,9 @@ aws sagemaker stop-training-job --region <REGION> --training-job-name <NAME>    
     title: "Bedrock Provisioned Throughput",
     category: EXPENSIVE,
     severity: "HIGH",
-    why: `Provisioned Throughput bills per model unit per hour (often $20–$100+ per hour each)
-whether or not you send requests. No-commitment purchases keep billing until deleted.`,
+    plain: "AI capacity set aside for you is charging by the hour, used or not.",
+    why: `Provisioned Throughput often costs $20–$100+ an hour for each unit, whether or not you send any
+requests. If you didn't commit to a term, it keeps charging until you delete it.`,
     fix: `aws bedrock list-provisioned-model-throughputs --region <REGION>
 aws bedrock delete-provisioned-model-throughput --region <REGION> --provisioned-model-id <ARN_OR_NAME>
 # Committed (1- or 6-month) purchases bill for the full term even if deleted.`,
@@ -738,8 +749,9 @@ aws bedrock delete-provisioned-model-throughput --region <REGION> --provisioned-
     title: "OpenSearch domains",
     category: EXPENSIVE,
     severity: "INFO",
-    why: `OpenSearch domains bill per instance-hour around the clock, plus storage. Dev and test
-domains are often forgotten.`,
+    plain: "Search clusters are running all day.",
+    why: `OpenSearch charges for all the time a domain exists, plus storage. Ones made to try
+something out are often forgotten.`,
     fix: `# If unused: take a manual snapshot, then
 aws opensearch delete-domain --region <REGION> --domain-name <NAME>
 # Otherwise right-size the instances, or consider OpenSearch Serverless for spiky workloads.`,
@@ -750,8 +762,9 @@ aws opensearch delete-domain --region <REGION> --domain-name <NAME>
     title: "Idle RDS instances",
     category: WASTE,
     severity: "MEDIUM",
-    why: `RDS instances bill every hour whether or not anything connects. An instance with zero
-connections for 7 days is probably forgotten. Multi-AZ doubles the cost.`,
+    plain: "At least one database is running, but nothing has connected to it for a week.",
+    why: `A database charges for all the time it's running, whether or not anything uses it. No connections for
+7 days usually means it was forgotten. Keeping a standby copy (Multi-AZ) doubles the cost.`,
     fix: `# Snapshot and delete (best for forgotten instances):
 aws rds delete-db-instance --region <REGION> --db-instance-identifier <ID> --final-db-snapshot-identifier <ID>-final
 # Or stop it temporarily (RDS restarts stopped instances automatically after 7 days):
@@ -763,8 +776,10 @@ aws rds stop-db-instance --region <REGION> --db-instance-identifier <ID>`,
     title: "Idle NAT gateways",
     category: WASTE,
     severity: "MEDIUM",
-    why: `Each NAT gateway costs ~$0.045/hour (~$33/month) before data processing ($0.045/GB).
-Idle NAT gateways in forgotten dev VPCs are a classic silent cost.`,
+    plain: "At least one network gateway is costing money but carrying no traffic.",
+    why: `A NAT gateway lets private servers reach the internet. Each one costs about $33 a month just for
+having it ($0.045 an hour), plus $0.045 for each GB through it. They're easy to leave behind when a
+test network is no longer used.`,
     fix: `aws ec2 delete-nat-gateway --region <REGION> --nat-gateway-id <NAT_ID>
 aws ec2 release-address --region <REGION> --allocation-id <EIP_ALLOC_ID>   # its Elastic IP
 # Cut data charges: add free gateway endpoints for S3/DynamoDB; use a NAT instance for dev VPCs.`,
@@ -775,8 +790,9 @@ aws ec2 release-address --region <REGION> --allocation-id <EIP_ALLOC_ID>   # its
     title: "Unattached EBS volumes",
     category: WASTE,
     severity: "LOW",
-    why: `Unattached EBS volumes keep billing every month (gp3 is ~$0.08/GB-month) long after
-their instance is gone.`,
+    plain: "You're paying for disks that aren't attached to any server.",
+    why: `Deleting a server doesn't always delete its disk. The disk keeps charging for its full size (about
+$0.08 per GB each month for gp3) until you delete it.`,
     fix: `aws ec2 create-snapshot --region <REGION> --volume-id <VOLUME_ID> --description "backup before delete"
 aws ec2 delete-volume --region <REGION> --volume-id <VOLUME_ID>`,
     run: ebs,
@@ -786,8 +802,9 @@ aws ec2 delete-volume --region <REGION> --volume-id <VOLUME_ID>`,
     title: "Unassociated Elastic IPs",
     category: WASTE,
     severity: "LOW",
-    why: `Since Feb 2024 every public IPv4 address costs $0.005/hour (~$3.65/month). An Elastic IP
-that isn't attached to anything is pure waste.`,
+    plain: "You're paying for internet addresses that nothing uses.",
+    why: `Every public address costs $0.005 an hour, about $3.65 a month. One that isn't attached to anything
+is pure waste.`,
     fix: `aws ec2 release-address --region <REGION> --allocation-id <ALLOCATION_ID>`,
     run: eips,
   },
@@ -796,8 +813,10 @@ that isn't attached to anything is pure waste.`,
     title: "Old EBS snapshots",
     category: WASTE,
     severity: "LOW",
-    why: `Old EBS snapshots pile up quietly. The estimate assumes full-size snapshots at
-$0.05/GB-month, which is an upper bound because snapshots are incremental.`,
+    plain: "Old disk backups are adding up.",
+    why: `Snapshots are kept until someone deletes them. The real cost is probably lower than this estimate,
+which counts each one at full size ($0.05 per GB each month). AWS stores only what changed since the
+one before.`,
     fix: `aws ec2 describe-snapshots --region <REGION> --owner-ids self --query 'Snapshots[?StartTime<\`<YYYY-MM-DD>\`].[SnapshotId,VolumeSize,StartTime]' --output table
 aws ec2 delete-snapshot --region <REGION> --snapshot-id <SNAPSHOT_ID>
 # Automate with Amazon Data Lifecycle Manager, or move to the archive tier (~75% cheaper).`,
@@ -808,8 +827,9 @@ aws ec2 delete-snapshot --region <REGION> --snapshot-id <SNAPSHOT_ID>
     title: "GPU instance quotas",
     category: BLAST,
     severity: "LOW",
-    why: `High EC2 quotas for P (GPU) and G/VT instances amplify risk. If a key leaks, the quota is
-the only hard ceiling on how many GPUs an attacker can launch.`,
+    plain: "AWS would let someone with your keys start a lot of expensive servers.",
+    why: `AWS limits how many GPU servers you can run. Yours is high. If a key leaks, that limit is the only
+hard stop on how many an attacker can start.`,
     fix: `# Quotas can't be lowered via the API. Cap usage with an SCP or IAM policy instead, e.g. deny
 # ec2:RunInstances when ec2:InstanceType matches p*/g*/trn*/inf* except for an allowlisted role.`,
     run: gpuQuotas,
@@ -819,9 +839,9 @@ the only hard ceiling on how many GPUs an attacker can launch.`,
     title: "Enabled vs used regions",
     category: BLAST,
     severity: "LOW",
-    why: `Every enabled region is somewhere an attacker can spend money while you aren't looking.
-Opt-in regions can be disabled. Default regions can be blocked with an SCP or an IAM
-condition on aws:RequestedRegion.`,
+    plain: "Some regions are switched on, but you don't use them.",
+    why: `Each region is a separate place where someone could spend your money while you aren't looking. You
+can switch off the ones that were turned on by choice, and block the rest with a permission rule.`,
     fix: `aws account disable-region --region-name <OPT_IN_REGION>     # opt-in regions only
 # Organizations: an SCP that denies everything outside your regions, e.g.
 # {"Effect":"Deny","NotAction":["iam:*","sts:*","budgets:*","ce:*","organizations:*","support:*"],"Resource":"*",
@@ -833,9 +853,10 @@ condition on aws:RequestedRegion.`,
     title: "AWS spend limits eligibility",
     category: BLAST,
     severity: "INFO",
-    why: `AWS spend limits (Sep 2026) can hard-stop spend. They only apply to accounts created with
-the new sign-up experience on a Paid Plan, and they're removed once AWS Organizations is
-enabled, so most existing accounts need other guardrails.`,
+    plain: "AWS's hard spending limit may not be available to you.",
+    why: `AWS spend limits (Sep 2026) can stop spending completely. They work only on accounts created with the
+new sign-up experience on a Paid Plan, and go away once AWS Organizations is on, so most existing
+accounts need the other alerts instead.`,
     fix: `# New-experience accounts without Organizations: Billing and Cost Management > Spend limits.
 # Everyone else: Budgets + Cost Anomaly Detection + real-time alerts on expensive launches.`,
     run: spendLimits,

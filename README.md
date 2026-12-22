@@ -1,11 +1,14 @@
 # BurnAlarm Check
 
-**Find out what could blow up your AWS bill, in about a minute, before AWS bills you for it.**
+**Your AWS bill in plain English, and what could make it jump. Takes about a minute.**
 
-A free, read-only scanner that grades an AWS account's *bill-shock risk*. It checks for missing
-cost guardrails, leaked-key patterns, forgotten GPU boxes, idle NAT gateways and more, then prints a
-score from 0 to 100, a grade from A to F, an estimate of the monthly dollars at stake, and a copy-paste
-fix for every finding.
+A free, read-only scanner that does two things:
+
+1. **Explains your bill.** What you've spent this month, what each main charge actually is, and what
+   changed since last month, in words you don't need to know AWS to follow.
+2. **Finds what could blow it up.** Missing alerts, signs of stolen keys, forgotten GPU servers, idle
+   network gateways and more. You get a score from 0 to 100, a grade from A to F, the monthly dollars
+   at stake, and a copy-paste fix for every finding.
 
 [![CI](https://github.com/burnalarm/check/actions/workflows/ci.yml/badge.svg)](https://github.com/burnalarm/check/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -18,8 +21,9 @@ npx --yes @burnalarm/check
 ```
 
 - **Nothing to set up.** `npx` fetches it and runs it. No account to create, and no data leaves your account.
-- **Small and readable.** About 2,100 lines of TypeScript, published as plain, unminified JavaScript. Its only dependencies are AWS's own SDK clients.
+- **Small and readable.** About 2,500 lines of TypeScript, published as plain, unminified JavaScript. Its only dependencies are AWS's own SDK clients.
 - **Read-only, enforced in code.** A check inside the AWS SDK blocks any call that isn't a `Describe*`, `List*`, `Get*` or `Lookup*`, before the request is signed or sent. It also blocks `Get*` calls that would mint credentials or read secrets or data (`GetSessionToken`, `GetSecretValue`, `GetParameter`, `GetObject`, …).
+- **No AI.** The bill explanations are a fixed list you can read in [`src/bill.ts`](src/bill.ts). When it doesn't know a charge, it says so.
 - **Fast.** All enabled regions are scanned in parallel, usually in under a minute.
 - **Useful output.** A colored terminal report, Markdown you can paste into a GitHub issue, or JSON for CI with `--fail-under`.
 
@@ -30,9 +34,42 @@ npx --yes @burnalarm/check
 From the simulated "messy startup" account used in the test suite (`npm run sample`):
 
 ```text
-BurnAlarm Check v0.1.1 · read-only AWS bill-shock risk scan
+BurnAlarm Check v0.2.0 · your AWS bill explained, and what could make it jump (read-only)
 Account 1234••••9012 · 4 regions · 23 checks · 0.3s · 2026-12-20T12:00:00Z
 
+YOUR BILL, IN PLAIN ENGLISH
+  December 1–18: $1,418. That's $1,047 more than the same days last month.
+
+  $1,039  Servers (EC2)
+          You pay for all the time they're on, busy or not. Stopping one stops this charge, but not
+          the one for its disk. Up $1,021 from last month.
+    $229  Databases (RDS)
+          Most run all day, so expect this every month. $212 of this is for keeping them running,
+          used or not. About the same as last month.
+     $39  Network gateways (NAT gateways)
+          They let private servers reach the internet. Nearly all of this is just for having them,
+          used or not. About the same as last month.
+     $39  AI models (Bedrock)
+          Mostly charged by how much text goes in and comes out. Up $27 from last month.
+     $34  Server disks (EBS)
+          You pay for the full size of each disk, even if it's empty or its server is off. About the
+          same as last month.
+     $14  Disk backups (EBS snapshots)
+          Old ones keep costing money until someone deletes them. About the same as last month.
+     $25  Everything else
+          7 smaller charges.
+
+  What changed: almost all of the increase is Servers (EC2) (AWS calls it "BoxUsage:g5.12xlarge"),
+  up $1,021.
+  Worth a look: At least one very expensive server is running. Details are in the findings below.
+
+  We could explain 99% of this bill. We don't have a plain explanation yet for: AWS IoT Core.
+  Leaves out tax, credits and refunds (if you have credits, you'll pay less than this), and the last
+  two days, which AWS is still adding up.
+
+AWS'S OWN COST ALERTS: 2 of 3 set up (missing: a budget for AI)
+
+WHAT COULD MAKE IT JUMP
 ╭──────────────────────────────────────────────────────╮
 │  SCORE  38/100    GRADE   F     RISK  SEVERE         │
 │  0 critical · 3 high · 5 medium · 4 low · 9 passed   │
@@ -40,22 +77,21 @@ Account 1234••••9012 · 4 regions · 23 checks · 0.3s · 2026-12-20T12:
 ╰──────────────────────────────────────────────────────╯
 
 FINDINGS
- HIGH      GPU / very large EC2 instances  ~$4,141/mo
-           1 expensive instance(s) running (1 GPU/accelerator).
+ HIGH      At least one very expensive server is running.  ~$4,141/mo
+           GPU / very large EC2 instances: 1 expensive instance(s) running (1 GPU/accelerator).
            • us-east-1  i-0gpu00000000000b7  g5.12xlarge  up 9d  $5.67/h (~$4,141/mo) Name=llm-finetune  [GPU/accelerator]
-           why: GPU, accelerator, high-memory, bare-metal and 24xlarge+ instances cost $1–$100+ per
-                hour each. They're what AI experiments forget to turn off, and what attackers launch
-                first with stolen keys.
+           why: These cost $1 to $100+ an hour each, busy or not. They're what people forget to turn
+                off after an AI experiment, and what attackers start first with stolen keys.
            id:  ec2.expensive_instances
 
- HIGH      Instances in otherwise-unused regions (leaked-key pattern)  ~$993/mo
-           2 instance(s) running in 1 region(s) with no other footprint: ap-southeast-3.
+ HIGH      Servers are running in a region you don't seem to use.  ~$993/mo
+           Instances in otherwise-unused regions (leaked-key pattern): 2 instance(s) running in 1 region(s) with no other footprint: ap-southeast-3.
            • ap-southeast-3  i-0x1f00000000000c1  c5.4xlarge  up 10h  $0.68/h (~$496/mo)
            • ap-southeast-3  i-0x1f00000000000c2  c5.4xlarge  up 10h  $0.68/h (~$496/mo)
            note: Primary regions inferred: us-east-1, us-west-2.
-           why: Attackers with leaked keys launch instances in regions you never use, hoping you
-                won't look. Instances in a region where the account has no other footprint (only the
-                default VPC, no databases) match that pattern. Crypto-mining fleets can run $1K–$50K
+           why: Attackers with stolen keys start servers in regions you never use, hoping you won't
+                look. We found nothing else of yours in this region, such as your own network or a
+                database, which fits that pattern. Servers mining cryptocurrency can run up $1K–$50K
                 before the bill arrives.
            id:  ec2.unexpected_regions
 
@@ -63,16 +99,49 @@ FINDINGS
 
 Prices are approximate us-east-1 on-demand list prices (2026-12). Read-only scan; nothing was changed.
 ───
-This was a one-time check. Hosted alerts for new expensive resources are in development: https://burnalarm.com/?s=scanner
+This was a one-time check. We're building the weekly version: your bill in plain English by email, plus an early alert when something expensive starts. Hear when it's ready: https://burnalarm.com/?s=scanner
 ```
 
 <details>
 <summary><b>Full sample report</b> (all findings, passed checks and the top 3 fixes)</summary>
 
 ```text
-BurnAlarm Check v0.1.1 · read-only AWS bill-shock risk scan
+BurnAlarm Check v0.2.0 · your AWS bill explained, and what could make it jump (read-only)
 Account 1234••••9012 · 4 regions · 23 checks · 0.3s · 2026-12-20T12:00:00Z
 
+YOUR BILL, IN PLAIN ENGLISH
+  December 1–18: $1,418. That's $1,047 more than the same days last month.
+
+  $1,039  Servers (EC2)
+          You pay for all the time they're on, busy or not. Stopping one stops this charge, but not
+          the one for its disk. Up $1,021 from last month.
+    $229  Databases (RDS)
+          Most run all day, so expect this every month. $212 of this is for keeping them running,
+          used or not. About the same as last month.
+     $39  Network gateways (NAT gateways)
+          They let private servers reach the internet. Nearly all of this is just for having them,
+          used or not. About the same as last month.
+     $39  AI models (Bedrock)
+          Mostly charged by how much text goes in and comes out. Up $27 from last month.
+     $34  Server disks (EBS)
+          You pay for the full size of each disk, even if it's empty or its server is off. About the
+          same as last month.
+     $14  Disk backups (EBS snapshots)
+          Old ones keep costing money until someone deletes them. About the same as last month.
+     $25  Everything else
+          7 smaller charges.
+
+  What changed: almost all of the increase is Servers (EC2) (AWS calls it "BoxUsage:g5.12xlarge"),
+  up $1,021.
+  Worth a look: At least one very expensive server is running. Details are in the findings below.
+
+  We could explain 99% of this bill. We don't have a plain explanation yet for: AWS IoT Core.
+  Leaves out tax, credits and refunds (if you have credits, you'll pay less than this), and the last
+  two days, which AWS is still adding up.
+
+AWS'S OWN COST ALERTS: 2 of 3 set up (missing: a budget for AI)
+
+WHAT COULD MAKE IT JUMP
 ╭──────────────────────────────────────────────────────╮
 │  SCORE  38/100    GRADE   F     RISK  SEVERE         │
 │  0 critical · 3 high · 5 medium · 4 low · 9 passed   │
@@ -80,104 +149,105 @@ Account 1234••••9012 · 4 regions · 23 checks · 0.3s · 2026-12-20T12:
 ╰──────────────────────────────────────────────────────╯
 
 FINDINGS
- HIGH      GPU / very large EC2 instances  ~$4,141/mo
-           1 expensive instance(s) running (1 GPU/accelerator).
+ HIGH      At least one very expensive server is running.  ~$4,141/mo
+           GPU / very large EC2 instances: 1 expensive instance(s) running (1 GPU/accelerator).
            • us-east-1  i-0gpu00000000000b7  g5.12xlarge  up 9d  $5.67/h (~$4,141/mo) Name=llm-finetune  [GPU/accelerator]
-           why: GPU, accelerator, high-memory, bare-metal and 24xlarge+ instances cost $1–$100+ per
-                hour each. They're what AI experiments forget to turn off, and what attackers launch
-                first with stolen keys.
+           why: These cost $1 to $100+ an hour each, busy or not. They're what people forget to turn
+                off after an AI experiment, and what attackers start first with stolen keys.
            id:  ec2.expensive_instances
 
- HIGH      Instances in otherwise-unused regions (leaked-key pattern)  ~$993/mo
-           2 instance(s) running in 1 region(s) with no other footprint: ap-southeast-3.
+ HIGH      Servers are running in a region you don't seem to use.  ~$993/mo
+           Instances in otherwise-unused regions (leaked-key pattern): 2 instance(s) running in 1 region(s) with no other footprint: ap-southeast-3.
            • ap-southeast-3  i-0x1f00000000000c1  c5.4xlarge  up 10h  $0.68/h (~$496/mo)
            • ap-southeast-3  i-0x1f00000000000c2  c5.4xlarge  up 10h  $0.68/h (~$496/mo)
            note: Primary regions inferred: us-east-1, us-west-2.
-           why: Attackers with leaked keys launch instances in regions you never use, hoping you
-                won't look. Instances in a region where the account has no other footprint (only the
-                default VPC, no databases) match that pattern. Crypto-mining fleets can run $1K–$50K
+           why: Attackers with stolen keys start servers in regions you never use, hoping you won't
+                look. We found nothing else of yours in this region, such as your own network or a
+                database, which fits that pattern. Servers mining cryptocurrency can run up $1K–$50K
                 before the bill arrives.
            id:  ec2.unexpected_regions
 
- HIGH      Admin-level IAM users with access keys
-           1 admin-level user(s) with active access keys.
+ HIGH      At least one access key can do anything in your account.
+           Admin-level IAM users with access keys: 1 admin-level user(s) with active access keys.
            • agent-bot (AdministratorAccess; 1 active key(s): AKIA…007Q)
-           why: An access key with AdministratorAccess or PowerUserAccess can launch anything,
-                anywhere. If it leaks, or an AI coding agent uses it, nothing stops a $1,000/hour
-                GPU fleet.
+           why: If that key leaks, or an AI coding agent makes a mistake with it, nothing stops it
+                from starting servers that cost $1,000 an hour.
            id:  iam.admin_keys
 
- MEDIUM    Idle RDS instances  ~$125/mo
-           1 RDS instance(s) had zero connections in the last 7 days.
+ MEDIUM    At least one database is running, but nothing has connected to it for a week.  ~$125/mo
+           Idle RDS instances: 1 RDS instance(s) had zero connections in the last 7 days.
            • us-west-2  staging-db  db.m5.large mysql  ~$125/mo  [0 connections in 7d]
            • us-east-1  prod-db  db.r6g.large postgres multi-AZ  ~$262/mo
-           why: RDS instances bill every hour whether or not anything connects. An instance with
-                zero connections for 7 days is probably forgotten. Multi-AZ doubles the cost.
+           why: A database charges for all the time it's running, whether or not anything uses it.
+                No connections for 7 days usually means it was forgotten. Keeping a standby copy
+                (Multi-AZ) doubles the cost.
            id:  rds.idle_instances
 
- MEDIUM    Idle NAT gateways  ~$33/mo
-           1 NAT gateway(s) with no traffic in 7 days (of 2 total).
+ MEDIUM    At least one network gateway is costing money but carrying no traffic.  ~$33/mo
+           Idle NAT gateways: 1 NAT gateway(s) with no traffic in 7 days (of 2 total).
            • us-west-2  nat-0old000000000002  vpc vpc-staging  ~$33/mo + data  [no traffic in 7d]
            • us-east-1  nat-0app000000000001  vpc vpc-app  ~$33/mo + data  [4.0 GB out in 7d]
-           why: Each NAT gateway costs ~$0.045/hour (~$33/month) before data processing ($0.045/GB).
-                Idle NAT gateways in forgotten dev VPCs are a classic silent cost.
+           why: A NAT gateway lets private servers reach the internet. Each one costs about $33 a
+                month just for having it ($0.045 an hour), plus $0.045 for each GB through it.
+                They're easy to leave behind when a test network is no longer used.
            id:  vpc.nat_gateways
 
- MEDIUM    AI spend budget (Bedrock / AI cost governance)
-           Bedrock was invoked recently in us-east-1 but no AI/Bedrock budget exists.
-           why: AI spend can climb by thousands of dollars in hours: one publicly reported Bedrock
-                bill reached $30K. AWS AI cost governance (launched Dec 2026, free) shows Bedrock,
-                Quick and Kiro spend within minutes and can block new Bedrock spend. A
-                Bedrock-filtered budget is the classic backstop.
+ MEDIUM    You use AI models on AWS, but have no spending alert just for them.
+           AI spend budget (Bedrock / AI cost governance): Bedrock was invoked recently in us-east-1 but no AI/Bedrock budget exists.
+           why: AI costs can climb by thousands of dollars in hours: one publicly reported Bedrock
+                bill reached $30K. AWS's free AI cost controls (launched Dec 2026) show Bedrock,
+                Quick and Kiro spending within minutes, and can block new Bedrock spending. An
+                ordinary budget that covers only Bedrock also helps, but slower.
            id:  ai.cost_budgets
 
- MEDIUM    GuardDuty coverage (all regions)
-           GuardDuty is disabled in 3 of 4 regions.
+ MEDIUM    AWS's break-in detection is off in some or all regions.
+           GuardDuty coverage (all regions): GuardDuty is disabled in 3 of 4 regions.
            • ap-southeast-3
            • eu-west-1
            • us-west-2
-           why: GuardDuty detects crypto-mining, credential exfiltration and API calls from
-                known-bad IPs, which is the pattern behind most $10K–$50K leaked-key bills.
-                Attackers deliberately pick regions you never look at. Small accounts typically pay
-                a few dollars a month (30-day free trial).
+           why: GuardDuty watches for signs of a break-in, such as stolen keys being used or someone
+                mining cryptocurrency on your account, which is what's behind most $10K–$50K
+                surprise bills. Attackers pick regions you never look at, so it needs to be on in
+                all of them. Small accounts usually pay a few dollars a month, after a 30-day free
+                trial.
            id:  guardduty.enabled
 
- MEDIUM    Access key age (rotation)
-           2 active access key(s) older than 90 days.
+ MEDIUM    Some access keys (passwords for programs) haven't been changed in a long time.
+           Access key age (rotation): 2 active access key(s) older than 90 days.
            • agent-bot (key AKIA…007Q, 214d old)
            • legacy-ci (key AKIA…003Z, 610d old)
-           why: Long-lived access keys are the #1 source of leaked-credential bills. They end up in
-                git history, laptops, CI logs and AI agent configs. Keys older than 90 days are
-                rarely tracked. Leaked keys have produced public bills of $14K in a single day.
+           why: Leaked keys are the #1 cause of bills run up by strangers. Keys end up in code
+                history, laptops, build logs and AI agent settings, and the older one is, the more
+                places it has been. Leaked keys have produced public bills of $14K in a single day.
            id:  iam.old_access_keys
 
- LOW       Old EBS snapshots  ~$120/mo
-           Snapshots older than 180 days: up to ~$120/mo.
+ LOW       Old disk backups are adding up.  ~$120/mo
+           Old EBS snapshots: Snapshots older than 180 days: up to ~$120/mo.
            • us-east-1  24 snapshot(s) older than 180d  2,400 GiB  up to ~$120/mo
-           why: Old EBS snapshots pile up quietly. The estimate assumes full-size snapshots at
-                $0.05/GB-month, which is an upper bound because snapshots are incremental.
+           why: Snapshots are kept until someone deletes them. The real cost is probably lower than
+                this estimate, which counts each one at full size ($0.05 per GB each month). AWS
+                stores only what changed since the one before.
            id:  ebs.old_snapshots
 
- LOW       Unattached EBS volumes  ~$50/mo
-           2 unattached volume(s), ~$50/mo.
+ LOW       You're paying for disks that aren't attached to any server.  ~$50/mo
+           Unattached EBS volumes: 2 unattached volume(s), ~$50/mo.
            • us-east-1  vol-0aaa00000000001  500 GiB gp3  idle 95d  ~$40/mo
            • us-east-1  vol-0aaa00000000002  100 GiB gp2  idle 240d  ~$10/mo
-           why: Unattached EBS volumes keep billing every month (gp3 is ~$0.08/GB-month) long after
-                their instance is gone.
+           why: Deleting a server doesn't always delete its disk. The disk keeps charging for its
+                full size (about $0.08 per GB each month for gp3) until you delete it.
            id:  ebs.unattached_volumes
 
- LOW       Unassociated Elastic IPs  ~$4/mo
-           1 unassociated Elastic IP(s), ~$4/mo.
+ LOW       You're paying for internet addresses that nothing uses.  ~$4/mo
+           Unassociated Elastic IPs: 1 unassociated Elastic IP(s), ~$4/mo.
            • us-east-1  eipalloc-0abc000000001  203.0.113.10
-           why: Since Feb 2024 every public IPv4 address costs $0.005/hour (~$3.65/month). An
-                Elastic IP that isn't attached to anything is pure waste.
+           why: Every public address costs $0.005 an hour, about $3.65 a month. One that isn't
+                attached to anything is pure waste.
            id:  ec2.idle_elastic_ips
 
- LOW       Unused active access keys
-           1 active key(s) unused for 90+ days or never used.
+ LOW       Some access keys still work, but nobody uses them.
+           Unused active access keys: 1 active key(s) unused for 90+ days or never used.
            • legacy-ci (key AKIA…003Z, last used 190d ago)
-           why: An active key that nobody uses is all risk and no benefit. If it leaks, no one
-                notices, because no one is watching it.
+           why: A key nobody uses is all risk and no benefit. If it leaks, no one will notice.
            id:  iam.unused_keys
 
 WORTH A LOOK
@@ -198,19 +268,19 @@ PASSED (9)
  ✓ GPU instance quotas
 
 TOP 3 FIXES
- 1. GPU / very large EC2 instances  [HIGH]
+ 1. At least one very expensive server is running.  [HIGH]
     # Confirm each one is expected. If not:
     aws ec2 stop-instances --region <REGION> --instance-ids <INSTANCE_ID>
     # Prevent recurrences: deny p*/g*/trn*/inf*/x*/*.metal/*24xlarge+ via an SCP or IAM condition on ec2:InstanceType.
 
- 2. Instances in otherwise-unused regions (leaked-key pattern)  [HIGH]
+ 2. Servers are running in a region you don't seem to use.  [HIGH]
     # If you don't recognise these instances, treat it as a credential compromise:
     aws cloudtrail lookup-events --region <REGION> --lookup-attributes AttributeKey=EventName,AttributeValue=RunInstances --max-results 20
     # 1) deactivate the access key that launched them  2) terminate the instances
     # 3) open an AWS Support case (AWS often credits charges caused by compromise)
     # If they're expected, rerun with --expected-regions <REGION>.
 
- 3. Admin-level IAM users with access keys  [HIGH]
+ 3. At least one access key can do anything in your account.  [HIGH]
     # Give humans IAM Identity Center (SSO) and give agents/workloads narrowly scoped roles. Then:
     aws iam detach-user-policy --user-name <USER> --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
     # or deactivate the key:
@@ -218,13 +288,25 @@ TOP 3 FIXES
 
 Prices are approximate us-east-1 on-demand list prices (2026-12). Read-only scan; nothing was changed.
 ───
-This was a one-time check. Hosted alerts for new expensive resources are in development: https://burnalarm.com/?s=scanner
+This was a one-time check. We're building the weekly version: your bill in plain English by email, plus an early alert when something expensive starts. Hear when it's ready: https://burnalarm.com/?s=scanner
 ```
 
 </details>
 
 The same report is available as Markdown (`--format markdown`, ready to paste into an issue or PR) and as
 JSON (`--format json`).
+
+---
+
+## How it explains your bill
+
+- It compares this month so far with the same days last month. In the first four days of a month, it compares the last two full months instead.
+- It leaves out the last two days, because AWS is still adding up their costs. Something you started today won't be in the bill yet, but the checks below can still find it.
+- It leaves out tax, credits and refunds, so it shows what your account uses, not exactly what your card is charged.
+- In the management account of an AWS Organization, it covers every account in the organization.
+- It never changes your score. If the bill can't be read, the report says why and the checks run as usual.
+
+To leave the bill out, use `--no-bill`.
 
 ---
 
@@ -297,8 +379,9 @@ npx @burnalarm/check --list-checks
 | `--expected-regions R1,R2` | Regions you use on purpose; suppresses `ec2.unexpected_regions` for them. |
 | `--format text\|json\|markdown` | Output format. `-o FILE` writes to a file. |
 | `--fail-under GRADE\|SCORE` | Exit `3` if the score is below a grade (`A`–`F`) or a number (`0`–`100`). |
-| `--checks` / `--skip` | Comma-separated check IDs to run or skip. |
-| `--redact` | Hash resource IDs, names and IPs (handy for public issues). |
+| `--checks` / `--skip` | Comma-separated check IDs to run or skip. With `--checks`, the bill is left out. |
+| `--no-bill` | Leave out the bill. |
+| `--redact` | Hash resource IDs, names and IPs, and leave out the bill (handy for public issues). |
 | `--show-account-id` | Print the full account ID (masked as `1234••••9012` by default). |
 | `--no-cta` | Hide the one-line BurnAlarm footer. |
 | `--color auto\|always\|never` | Color follows the TTY by default and honours `NO_COLOR` / `FORCE_COLOR`. |
@@ -316,8 +399,10 @@ npx @burnalarm/check --list-checks
 - uses: actions/setup-node@v4
   with:
     node-version: 24
-- run: npx --yes @burnalarm/check@0.1.1 --format markdown --no-cta --fail-under C >> "$GITHUB_STEP_SUMMARY"
+- run: npx --yes @burnalarm/check@0.2.0 --format markdown --no-bill --no-cta --fail-under C >> "$GITHUB_STEP_SUMMARY"
 ```
+
+`--no-bill` keeps your spending out of the build summary, which anyone can read in a public repository. Add `--redact` there too, to hide resource names.
 
 Pin an exact version in automation, so a new release can't change your build without you choosing it.
 
@@ -342,6 +427,7 @@ For a dedicated least-privilege role, attach [`iam-policy.json`](iam-policy.json
         "budgets:ViewBudget",
         "ce:GetAnomalyMonitors",
         "ce:GetAnomalySubscriptions",
+        "ce:GetCostAndUsage",
         "organizations:DescribeOrganization"
       ],
       "Resource": "*"
@@ -404,6 +490,8 @@ For a dedicated least-privilege role, attach [`iam-policy.json`](iam-policy.json
 
 The AWS managed `ReadOnlyAccess` policy covers everything too.
 
+**If the bill is missing**, check two things. Your login needs `ce:GetCostAndUsage`. And in some accounts, the owner (the root user) must first [let IAM users and roles see billing](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/control-access-billing.html#ControllingAccessWebsite-Activate).
+
 ---
 
 ## How the score works
@@ -444,15 +532,15 @@ No. Every API call goes through a guard that raises an error, before any request
 No. The scanner talks only to AWS APIs from wherever you run it, and prints to your terminal. It has no telemetry and makes no network calls to anyone but AWS.
 
 **Does it cost anything to run?**
-Close to nothing. Cost Explorer API requests are billed at $0.01 each, and the scan makes two (anomaly monitors and subscriptions). A few CloudWatch `GetMetricStatistics` calls cost fractions of a cent.
+About $0.04. AWS charges $0.01 for each Cost Explorer request, and a scan usually makes four: two for the bill, and two for the anomaly-alert check. A very large bill can take a few more, up to $0.12 in total. `--no-bill` brings it down to $0.02. A few CloudWatch `GetMetricStatistics` calls cost fractions of a cent.
 
 **Will it print my secrets?**
-No. It never reads secret keys. Access key IDs are shown as `AKIA…WXYZ`, and the account ID is masked unless you pass `--show-account-id`. Use `--redact` to hash resource IDs and names before posting a report publicly.
+No. It never reads secret keys. Access key IDs are shown as `AKIA…WXYZ`, and the account ID is masked unless you pass `--show-account-id`. Use `--redact` to hash resource IDs and names, and leave out your bill, before posting a report publicly.
 
 **Is running it with `npx` safe?**
 `npx` downloads the package from npm and runs it. The package holds only the compiled code from [`src/`](src), unminified, plus `iam-policy.json`. Its dependencies are the official `@aws-sdk/*` clients. To read exactly what will run before running it:
-`npm pack @burnalarm/check@0.1.1 && tar xzf burnalarm-check-0.1.1.tgz && less package/dist/*.js`.
-Pin a version (`npx @burnalarm/check@0.1.1`) for automation.
+`npm pack @burnalarm/check@0.2.0 && tar xzf burnalarm-check-0.2.0.tgz && less package/dist/*.js`.
+Pin a version (`npx @burnalarm/check@0.2.0`) for automation.
 
 **Why the `@`?**
 `@burnalarm` is the project's npm scope, which only the project can publish to. Type it as shown: without the `@`, npm reads `burnalarm/check` as the address of a GitHub repository and fetches that instead.
@@ -482,9 +570,9 @@ Open a [false-positive issue](https://github.com/burnalarm/check/issues/new?temp
 
 ## After the scan
 
-This tool shows how exposed an account is *today*. It doesn't watch for what happens next.
+This tool explains your bill *once*. It doesn't watch what happens next.
 
-I'm working on a hosted service that would. It would alert you when something expensive launches, or when a backup or scheduled job silently doesn't run, with no vendor access to your AWS account. It isn't available yet. If that would help you, [join the waitlist](https://burnalarm.com/?s=scanner) and tell me which problem matters more.
+I'm working on a service that would: a short weekly email like the bill section above, even when nothing is wrong, plus an early alert when something expensive starts. It would need no access to your AWS account from outside. It isn't available yet. If that would help you, [join the waitlist](https://burnalarm.com/?s=scanner) and tell me what confuses you most about your bill.
 
 ---
 

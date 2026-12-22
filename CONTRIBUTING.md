@@ -39,13 +39,21 @@ To print the README sample: `npm run sample` (or `npm run sample -- markdown` / 
    called at most once per region.
 2. Write the check as a function in [`src/checks.ts`](src/checks.ts) that returns an `Outcome`
    (`pass()`, `fail()` or `info()`), setting `monthlyUsd` when you can estimate cost. Add it to the
-   `CHECKS` list with its id, title, category, severity, why and fix.
+   `CHECKS` list with its id, title, category, severity, plain (one everyday sentence saying what a
+   failure means), why and fix.
 3. Add any new IAM action to `iam-policy.json`. A test checks that the policy covers every API call.
 4. Add tests in `tests/checks.test.ts` for pass, fail and AccessDenied, plus a row in the README check table.
 5. Add a line to `CHANGELOG.md` under *Unreleased*.
 
 Check IDs are public API (people use them with `--skip` and in CI). Don't rename them without a
 deprecation note.
+
+## Explaining another charge
+
+The plain-English bill gets its words from the `KINDS` list in [`src/bill.ts`](src/bill.ts). To explain a
+charge we don't cover yet, add an entry that matches AWS's service name, usage type or both. The first
+match wins, so put specific charges above whole services. Say what the thing is and what makes it cost
+money, in words someone who has never used AWS would follow. Add a row to the list in `tests/bill.test.ts`.
 
 ## Updating prices
 

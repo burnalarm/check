@@ -3,6 +3,6 @@ contact_links:
   - name: Security vulnerability
     url: https://github.com/burnalarm/check/security/advisories/new
     about: Please report security issues privately, not as public issues.
-  - name: Hosted alerts (in development)
+  - name: Weekly bill email (in development)
     url: https://burnalarm.com/?s=scanner
-    about: Join the waitlist or ask about the planned hosted service.
+    about: Your bill in plain English every week, plus an early alert when something expensive starts.

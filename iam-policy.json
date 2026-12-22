@@ -8,6 +8,7 @@
         "budgets:ViewBudget",
         "ce:GetAnomalyMonitors",
         "ce:GetAnomalySubscriptions",
+        "ce:GetCostAndUsage",
         "organizations:DescribeOrganization"
       ],
       "Resource": "*"

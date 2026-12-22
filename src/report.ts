@@ -1,7 +1,9 @@
 // Running the checks, scoring, and the report they produce.
 import { DescribeRegionsCommand } from "@aws-sdk/client-ec2";
 import { GetCallerIdentityCommand } from "@aws-sdk/client-sts";
+import { readBill, type BillResult } from "./bill.ts";
 import { CHECKS, SEVERITIES, type Check, type Severity, type Status } from "./checks.ts";
+import { organization } from "./inventory.ts";
 import { round } from "./prices.ts";
 import { DEFAULT_REGIONS } from "./regions.ts";
 import { isAccessDenied, mapLimit, ReadOnlyViolation, Scanner, shortError, SkipCheck, VERSION, type Options } from "./scanner.ts";
@@ -13,6 +15,7 @@ export interface Finding {
   severity: Severity;
   status: Status;
   summary: string;
+  plain: string;
   why: string;
   fix: string;
   resources: string[];
@@ -33,6 +36,7 @@ export interface Report {
   risk: string;
   findings: Finding[];
   regionNotes: string[];
+  bill?: BillResult; // undefined if it was switched off
 }
 
 // Each failing finding multiplies the score by (1 - weight). One HIGH costs 15 points, and
@@ -78,6 +82,15 @@ export const monthlyAtRisk = (report: Report) => round(failing(report).reduce((s
 
 export const topFixes = (report: Report, n = 3) => failing(report).slice(0, n);
 
+/** How many of AWS's own cost alerts are set up, out of those that apply to this account and could be checked. */
+export function costAlerts(report: Report): { on: number; of: number; missing: string[] } | undefined {
+  const names: Record<string, string> = { "budgets.none": "a budget", "ce.anomaly_detection": "alerts for unusual spending", "ai.cost_budgets": "a budget for AI" };
+  const known = report.findings.filter((f) => f.id in names && (f.status === "PASS" || f.status === "FAIL"));
+  if (!known.length) return undefined;
+  const missing = known.filter((f) => f.status === "FAIL").map((f) => names[f.id]!);
+  return { on: known.length - missing.length, of: known.length, missing };
+}
+
 export function counts(report: Report): Record<string, number> {
   const out: Record<string, number> = { critical: 0, high: 0, medium: 0, low: 0 };
   for (const f of failing(report)) out[f.severity.toLowerCase()] = (out[f.severity.toLowerCase()] ?? 0) + 1;
@@ -95,7 +108,7 @@ export function selectChecks(only: readonly string[] | undefined, skip: readonly
 
 /** Run one check. A check that breaks never sinks the scan: it becomes a skipped or errored finding. */
 export async function runCheck(sc: Scanner, check: Check): Promise<Finding> {
-  const base = { id: check.id, title: check.title, category: check.category, why: check.why, fix: check.fix, severity: check.severity, resources: [], lowerBound: false, notes: [] };
+  const base = { id: check.id, title: check.title, category: check.category, plain: check.plain, why: check.why, fix: check.fix, severity: check.severity, resources: [], lowerBound: false, notes: [] };
   try {
     const out = await check.run(sc);
     return {
@@ -144,6 +157,10 @@ export async function scan(options: Options): Promise<Report> {
   try {
     sc.accountId = (await sc.client("sts").send(new GetCallerIdentityCommand({}))).Account ?? "";
     await resolveRegions(sc, options.regions);
+    // Asking for certain checks means only those. A redacted report is for sharing, so it leaves out the amounts.
+    const bill = !options.bill || options.only?.length ? undefined
+      : options.redact ? Promise.resolve({ unavailable: "Left out because of --redact." })
+      : readBill(sc, async () => (await organization(sc))?.MasterAccountId === sc.accountId);
     let done = 0;
     const findings = await mapLimit(checks, 8, async (check) => {
       const finding = await runCheck(sc, check);
@@ -155,7 +172,7 @@ export async function scan(options: Options): Promise<Report> {
     return {
       version: VERSION, generatedAt: sc.now.toISOString().slice(0, 19) + "Z", accountId: sc.accountId, homeRegion: options.homeRegion,
       regions: [...sc.regions], durationS: round((performance.now() - started) / 1000, 1), score, grade, risk: GRADE_RISK[grade],
-      findings, regionNotes: sc.regionNotes,
+      findings, regionNotes: sc.regionNotes, bill: await bill,
     };
   } finally {
     sc.close();

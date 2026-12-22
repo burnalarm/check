@@ -16,7 +16,7 @@ import { STSClient } from "@aws-sdk/client-sts";
 import type { InitializeMiddleware, MiddlewareStack } from "@smithy/types";
 import { createHash } from "node:crypto";
 
-export const VERSION = "0.1.1";
+export const VERSION = "0.2.0";
 
 const CLIENTS = {
   bedrock: BedrockClient, budgets: BudgetsClient, cloudtrail: CloudTrailClient, cloudwatch: CloudWatchClient,
@@ -97,6 +97,9 @@ export const errorCode = (error: unknown) =>
   error instanceof Error ? error.name : typeof error;
 
 export const isAccessDenied = (error: unknown) => isServiceError(error) && ACCESS_DENIED.has(error.name);
+
+/** New accounts get AccessDenied, whatever their IAM policy, until someone opens Cost Explorer. */
+export const isCostExplorerOff = (error: unknown) => error instanceof Error && /not enabled for cost explorer/i.test(error.message);
 
 export function isRegionUnavailable(error: unknown): boolean {
   if (isServiceError(error)) return UNAVAILABLE.has(error.name);
@@ -194,6 +197,7 @@ export interface Options {
   only?: string[];
   skip: string[];
   redact: boolean;
+  bill: boolean; // read and explain the bill (two or more $0.01 lookups)
   profile?: string;
   now?: Date;
   progress?: (done: number, total: number) => void;
@@ -202,7 +206,7 @@ export interface Options {
 }
 
 export const defaultOptions = (overrides: Partial<Options> = {}): Options => ({
-  homeRegion: "us-east-1", expectedRegions: [], maxWorkers: 16, keyAgeDays: 90, snapshotAgeDays: 180, skip: [], redact: false,
+  homeRegion: "us-east-1", expectedRegions: [], maxWorkers: 16, keyAgeDays: 90, snapshotAgeDays: 180, skip: [], redact: false, bill: true,
   ...overrides,
 });
 

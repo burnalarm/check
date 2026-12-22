@@ -12,8 +12,8 @@ export const EXIT_OK = 0, EXIT_ERROR = 1, EXIT_USAGE = 2, EXIT_BELOW_THRESHOLD =
 
 const USAGE = `usage: burnalarm-check [options]
 
-Read-only AWS bill-shock risk scan. Prints a 0-100 score (higher is safer), an A-F grade,
-findings and fixes. Makes no changes to your account.
+Explains your AWS bill in plain English, then checks what could make it jump: a 0-100 score
+(higher is safer), an A-F grade, findings and fixes. Read-only: makes no changes to your account.
 
 options:
   --region-scan all|home|R1,R2  Regions to scan: every enabled region (default), the home region only, or a list.
@@ -22,15 +22,16 @@ options:
   --format text|json|markdown   Output format (default: text).
   -o, --output FILE             Write the report to FILE instead of the screen.
   --fail-under GRADE|SCORE      Exit with code 3 if the score is below this grade (A-F) or score (0-100). For CI.
-  --checks ID1,ID2              Run only these check ids.
+  --checks ID1,ID2              Run only these check ids, without the bill.
   --skip ID1,ID2                Skip these check ids.
   --list-checks                 List all checks and exit.
+  --no-bill                     Leave out the bill (saves about $0.02 in AWS lookup fees).
   --profile NAME                AWS named profile to use.
   --key-age-days N              Max access-key age before flagging (default: 90).
   --snapshot-age-days N         Snapshot age to treat as old (default: 180).
   --max-workers N               Regions scanned at once (default: 16).
   --color auto|always|never     Colorize text output (default: auto; honours NO_COLOR).
-  --redact                      Hash resource IDs and names (handy for public issues).
+  --redact                      Hash resource IDs and names and leave out the bill (handy for public issues).
   --show-account-id             Print the full account ID (masked by default).
   --no-cta                      Hide the BurnAlarm footer.
   -q, --quiet                   No progress output.
@@ -86,7 +87,7 @@ function parse(argv: string[]) {
         format: { type: "string" }, output: { type: "string", short: "o" }, "fail-under": { type: "string" },
         checks: { type: "string" }, skip: { type: "string" }, "list-checks": { type: "boolean" }, profile: { type: "string" },
         "key-age-days": { type: "string" }, "snapshot-age-days": { type: "string" }, "max-workers": { type: "string" },
-        color: { type: "string" }, redact: { type: "boolean" }, "show-account-id": { type: "boolean" }, "no-cta": { type: "boolean" },
+        color: { type: "string" }, redact: { type: "boolean" }, "show-account-id": { type: "boolean" }, "no-cta": { type: "boolean" }, "no-bill": { type: "boolean" },
         quiet: { type: "boolean", short: "q" }, version: { type: "boolean" }, help: { type: "boolean", short: "h" },
       },
     }).values;
@@ -147,7 +148,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
   const showProgress = !args.quiet && Boolean(stderr.isTTY);
   const options = defaultOptions({
     regions, homeRegion: home, expectedRegions: list(args["expected-regions"]), ...numbers,
-    only: only.length ? only : undefined, skip, redact: Boolean(args.redact), profile: args.profile,
+    only: only.length ? only : undefined, skip, redact: Boolean(args.redact), bill: !args["no-bill"], profile: args.profile,
     progress: showProgress ? (done, total) => {
       stderr.write(`\r  scanning… ${done}/${total} checks`);
       if (done === total) stderr.write("\r" + " ".repeat(40) + "\r");

@@ -1,7 +1,7 @@
 {
   "name": "@burnalarm/check",
-  "version": "0.1.1",
-  "description": "Read-only scan that scores how exposed an AWS account is to a surprise bill",
+  "version": "0.2.0",
+  "description": "Explains your AWS bill in plain English and finds what could make it jump. Read-only.",
   "keywords": [
     "aws",
     "cost",

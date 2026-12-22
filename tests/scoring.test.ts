@@ -4,7 +4,7 @@ import type { Severity, Status } from "../src/checks.ts";
 import { computeScore, counts, CRITICAL_SCORE_CAP, failing, gradeFor, monthlyAtRisk, parseThreshold, topFixes, type Finding, type Report } from "../src/report.ts";
 
 const finding = (severity: Severity, status: Status = "FAIL", monthlyUsd?: number): Finding => ({
-  id: "x." + severity.toLowerCase(), title: "t", category: "c", severity, status, summary: "s", why: "w", fix: "f", resources: [], monthlyUsd, lowerBound: false, notes: [],
+  id: "x." + severity.toLowerCase(), title: "t", category: "c", severity, status, summary: "s", plain: "", why: "w", fix: "f", resources: [], monthlyUsd, lowerBound: false, notes: [],
 });
 
 test("a perfect score", () => {
