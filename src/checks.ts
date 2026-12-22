@@ -551,8 +551,8 @@ export const CHECKS: Check[] = [
     title: "AWS Budgets",
     category: GUARDRAILS,
     severity: "HIGH",
-    why: `Budgets are the cheapest guardrail AWS offers (your first two are free). Without one,
-the first sign of a runaway resource is your card statement. Budget data lags by up to
+    why: `Budgets are the cheapest guardrail AWS offers (budgets that only send alerts are free).
+Without one, the first sign of a runaway resource is your card statement. Budget data lags by up to
 ~24h, so a budget is a backstop, not a real-time alarm.`,
     fix: `aws budgets create-budget --account-id $(aws sts get-caller-identity --query Account --output text) \\
   --budget '{"BudgetName":"monthly-cap","BudgetLimit":{"Amount":"100","Unit":"USD"},"TimeUnit":"MONTHLY","BudgetType":"COST"}' \\
@@ -566,8 +566,8 @@ the first sign of a runaway resource is your card statement. Budget data lags by
     category: GUARDRAILS,
     severity: "MEDIUM",
     why: `Cost Anomaly Detection is free and catches spend spikes your budget thresholds miss.
-It is ML-based and evaluates roughly daily, so it catches day two of a $500/day leak,
-not the first hour. A monitor with no subscription alerts nobody.`,
+It is ML-based and runs about three times a day on billing data that can be a day old, so
+it catches a $500/day leak within about a day, not in the first hour. A monitor with no subscription alerts nobody.`,
     fix: `aws ce create-anomaly-monitor --anomaly-monitor '{"MonitorName":"all-services","MonitorType":"DIMENSIONAL","MonitorDimension":"SERVICE"}'
 aws ce create-anomaly-subscription --anomaly-subscription '{"SubscriptionName":"daily-anomalies","MonitorArnList":["<MONITOR_ARN_FROM_ABOVE>"],"Subscribers":[{"Type":"EMAIL","Address":"you@example.com"}],"Frequency":"DAILY","ThresholdExpression":{"Dimensions":{"Key":"ANOMALY_TOTAL_IMPACT_ABSOLUTE","Values":["25"],"MatchOptions":["GREATER_THAN_OR_EQUAL"]}}}'
 # Console: Billing and Cost Management > Cost Anomaly Detection`,

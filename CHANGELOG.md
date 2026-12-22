@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-22
+
+### Fixed
+- The AWS Budgets check said only your first two budgets are free. Budgets that only send alerts are
+  all free; the limit of two applies to budgets with actions.
+- The Cost Anomaly Detection check said it runs roughly daily. It runs about three times a day, on
+  billing data that can be up to a day old.
+
+### Changed
+- README: "Why this exists" now compares the delay of each AWS alert, including the AI cost budgets
+  AWS launched in December 2026.
+
 ## [0.1.0] - 2026-12-22
 
 ### Added
@@ -21,5 +33,6 @@ All notable changes to this project are documented here. The format follows
 - A read-only guard: any non-`Describe/List/Get/Lookup` call throws an error before a request is signed or sent.
 - Least-privilege `iam-policy.json`.
 
-[Unreleased]: https://github.com/burnalarm/check/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/burnalarm/check/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/burnalarm/check/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/burnalarm/check/releases/tag/v0.1.0

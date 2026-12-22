@@ -30,7 +30,7 @@ npx --yes @burnalarm/check
 From the simulated "messy startup" account used in the test suite (`npm run sample`):
 
 ```text
-BurnAlarm Check v0.1.0 · read-only AWS bill-shock risk scan
+BurnAlarm Check v0.1.1 · read-only AWS bill-shock risk scan
 Account 1234••••9012 · 4 regions · 23 checks · 0.3s · 2026-12-20T12:00:00Z
 
 ╭──────────────────────────────────────────────────────╮
@@ -70,7 +70,7 @@ This was a one-time check. Hosted alerts for new expensive resources are in deve
 <summary><b>Full sample report</b> (all findings, passed checks and the top 3 fixes)</summary>
 
 ```text
-BurnAlarm Check v0.1.0 · read-only AWS bill-shock risk scan
+BurnAlarm Check v0.1.1 · read-only AWS bill-shock risk scan
 Account 1234••••9012 · 4 regions · 23 checks · 0.3s · 2026-12-20T12:00:00Z
 
 ╭──────────────────────────────────────────────────────╮
@@ -316,7 +316,7 @@ npx @burnalarm/check --list-checks
 - uses: actions/setup-node@v4
   with:
     node-version: 24
-- run: npx --yes @burnalarm/check@0.1.0 --format markdown --no-cta --fail-under C >> "$GITHUB_STEP_SUMMARY"
+- run: npx --yes @burnalarm/check@0.1.1 --format markdown --no-cta --fail-under C >> "$GITHUB_STEP_SUMMARY"
 ```
 
 Pin an exact version in automation, so a new release can't change your build without you choosing it.
@@ -419,13 +419,19 @@ The AWS managed `ReadOnlyAccess` policy covers everything too.
 
 ## Why this exists
 
-AWS billing data lags by up to about a day. Budgets and Cost Anomaly Detection are backstops, not alarms. In 2026, AI agents and leaked keys made that lag very expensive:
+AWS's own alerts mostly work from billing data, so they can arrive up to about a day after the spending starts:
 
-- **$14,000 in one day, and $6,531 in 24 hours.** InfoQ reported a three-person agency whose static access keys were stolen and used to run Claude on Bedrock. In a separate case, an autonomous agent provisioned oversized infrastructure. Billing guardrails built for human-speed mistakes caught neither in time. ([InfoQ, Jul 2026](https://infoq.com/news/2026/07/ai-agents-billing-guardrails/))
-- **A $30K Bedrock invoice, while Cost Anomaly Detection was switched on.** A reader's Claude-on-Bedrock usage passed $30K in April 2026; Marketplace-billed model charges weren't covered by anomaly detection at the time. AWS extended Cost Anomaly Detection to third-party Bedrock models in August 2026. ([The Register, May 2026](https://www.theregister.com/saas/2026/05/14/bedrock-and-a-hard-place-claude-adventure-leaves-aws-user-staring-down-30k-invoice/5238153), [AWS What's New](https://aws.amazon.com/about-aws/whats-new/2026/08/aws-cost-anomaly-detection-bedrock-3P/))
-- **Miners running within 10 minutes.** AWS's own security team describes a cryptomining campaign using compromised IAM credentials where miners were operational within about 10 minutes of initial access. ([AWS Security Blog](https://aws.amazon.com/blogs/security/cryptomining-campaign-targeting-amazon-ec2-and-amazon-ecs/))
+- **AWS Budgets** updates [up to three times a day](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html), and alerts only when your total or forecast spend crosses a limit.
+- **Cost Anomaly Detection** can take [up to 24 hours](https://docs.aws.amazon.com/cost-management/latest/userguide/manage-ad.html), and needs 10 days of history before it can judge a service you haven't used before.
+- **AI cost budgets** (December 2026) are the exception. They [alert within minutes](https://docs.aws.amazon.com/cost-management/latest/userguide/create-ai-cost-budget.html), and can block Bedrock from an AWS Organizations management account. They cover Bedrock tokens, Kiro and AWS Quick, not servers or databases.
 
-Most of these accounts could have been graded **D or F** by a one-minute scan *before* anything went wrong. That scan is this tool.
+Switch them on: they're good backstops. But a day can be expensive:
+
+- **$6,531 in about a day.** An AI agent kept re-applying its CloudFormation template and duplicated its servers. The owner found out when their card was charged. AWS later reduced the bill to $1,894. ([InfoQ, Jul 2026](https://infoq.com/news/2026/07/ai-agents-billing-guardrails/))
+- **$14,000 in one day.** Someone stole a three-person agency's access keys and ran Claude on Bedrock. (Same article.) This was before AI cost budgets, which are built for this kind of spending, if you've set one up.
+- **Miners running within 10 minutes.** AWS's security team described a campaign using stolen credentials that had crypto miners running about 10 minutes after first getting in. ([AWS Security Blog](https://aws.amazon.com/blogs/security/cryptomining-campaign-targeting-amazon-ec2-and-amazon-ecs/))
+
+This scan looks for the gaps that let bills like these happen: missing alerts, old or over-powered keys, and expensive things already running.
 
 ---
 
@@ -445,8 +451,8 @@ No. It never reads secret keys. Access key IDs are shown as `AKIA…WXYZ`, and t
 
 **Is running it with `npx` safe?**
 `npx` downloads the package from npm and runs it. The package holds only the compiled code from [`src/`](src), unminified, plus `iam-policy.json`. Its dependencies are the official `@aws-sdk/*` clients. To read exactly what will run before running it:
-`npm pack @burnalarm/check@0.1.0 && tar xzf burnalarm-check-0.1.0.tgz && less package/dist/*.js`.
-Pin a version (`npx @burnalarm/check@0.1.0`) for automation.
+`npm pack @burnalarm/check@0.1.1 && tar xzf burnalarm-check-0.1.1.tgz && less package/dist/*.js`.
+Pin a version (`npx @burnalarm/check@0.1.1`) for automation.
 
 **Why the `@`?**
 `@burnalarm` is the project's npm scope, which only the project can publish to. Type it as shown: without the `@`, npm reads `burnalarm/check` as the address of a GitHub repository and fetches that instead.
