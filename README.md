@@ -571,7 +571,7 @@ Open a [false-positive issue](https://github.com/burnalarm/check/issues/new?temp
 
 This tool explains your bill *once*. It doesn't watch what happens next.
 
-I'm working on a service that would: a short weekly email like the bill section above, even when nothing is wrong, plus an early alert when something expensive starts. You'd install it in your own AWS account, and it would send me a summary to write the emails from. You wouldn't give me a login or a role. It isn't available yet. If that would help you, [join the waitlist](https://burnalarm.com/?s=scanner) and tell me what confuses you most about your bill.
+We're working on a service that would: a short weekly email like the bill section above, even when nothing is wrong, plus an early alert when something expensive starts. You'd install it in your own AWS account, and it would send us a summary to write the emails from. You wouldn't give us a login or a role. It isn't available yet. If that would help you, [join the waitlist](https://burnalarm.com/?s=scanner) and tell us what confuses you most about your bill.
 
 ---
 
