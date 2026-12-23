@@ -34,7 +34,7 @@ npx --yes @burnalarm/check
 From the simulated "messy startup" account used in the test suite (`npm run sample`):
 
 ```text
-BurnAlarm Check v0.2.1 · your AWS bill explained, and what could make it jump (read-only)
+BurnAlarm Check v0.2.2 · your AWS bill explained, and what could make it jump (read-only)
 Account 1234••••9012 · 4 regions · 23 checks · 0.3s · 2026-12-20T12:00:00Z
 
 YOUR BILL, IN PLAIN ENGLISH
@@ -105,7 +105,7 @@ This was a one-time check. We're building the weekly version: your bill in plain
 <summary><b>Full sample report</b> (all findings, passed checks and the top 3 fixes)</summary>
 
 ```text
-BurnAlarm Check v0.2.1 · your AWS bill explained, and what could make it jump (read-only)
+BurnAlarm Check v0.2.2 · your AWS bill explained, and what could make it jump (read-only)
 Account 1234••••9012 · 4 regions · 23 checks · 0.3s · 2026-12-20T12:00:00Z
 
 YOUR BILL, IN PLAIN ENGLISH
@@ -398,7 +398,7 @@ npx @burnalarm/check --list-checks
 - uses: actions/setup-node@v4
   with:
     node-version: 24
-- run: npx --yes @burnalarm/check@0.2.1 --format markdown --no-bill --no-cta --fail-under C >> "$GITHUB_STEP_SUMMARY"
+- run: npx --yes @burnalarm/check@0.2.2 --format markdown --no-bill --no-cta --fail-under C >> "$GITHUB_STEP_SUMMARY"
 ```
 
 `--no-bill` keeps your spending out of the build summary, which anyone can read in a public repository. Add `--redact` there too, to hide resource names.
@@ -538,8 +538,8 @@ No. It never reads secret keys. Access key IDs are shown as `AKIA…WXYZ`, and t
 
 **Is running it with `npx` safe?**
 `npx` downloads the package from npm and runs it. The package holds only the compiled code from [`src/`](src), unminified, plus `iam-policy.json`. Its dependencies are the official `@aws-sdk/*` clients. To read exactly what will run before running it:
-`npm pack @burnalarm/check@0.2.1 && tar xzf burnalarm-check-0.2.1.tgz && less package/dist/*.js`.
-Pin a version (`npx @burnalarm/check@0.2.1`) for automation.
+`npm pack @burnalarm/check@0.2.2 && tar xzf burnalarm-check-0.2.2.tgz && less package/dist/*.js`.
+Pin a version (`npx @burnalarm/check@0.2.2`) for automation.
 
 **Why the `@`?**
 `@burnalarm` is the project's npm scope, which only the project can publish to. Type it as shown: without the `@`, npm reads `burnalarm/check` as the address of a GitHub repository and fetches that instead.

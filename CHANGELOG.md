@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-22
+
 ### Fixed
 - Database backup charges (`RDS:ChargedBackupUsage`) were explained as a running database, with "expect this
   every month". They now have their own line, which says that snapshots stay until you delete them, even if
@@ -73,7 +75,8 @@ All notable changes to this project are documented here. The format follows
 - A read-only guard: any non-`Describe/List/Get/Lookup` call throws an error before a request is signed or sent.
 - Least-privilege `iam-policy.json`.
 
-[Unreleased]: https://github.com/burnalarm/check/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/burnalarm/check/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/burnalarm/check/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/burnalarm/check/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/burnalarm/check/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/burnalarm/check/compare/v0.1.0...v0.1.1
