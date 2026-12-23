@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Database backup charges (`RDS:ChargedBackupUsage`) were explained as a running database, with "expect this
+  every month". They now have their own line, which says that snapshots stay until you delete them, even if
+  the database is gone.
+
 ## [0.2.1] - 2026-12-22
 
 ### Added

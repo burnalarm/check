@@ -42,6 +42,7 @@ test("each AWS charge gets the right explanation", () => {
     ["EC2 - Other", "USE1-USW2-AWS-Out-Bytes", "transfer-regions"], ["Amazon Virtual Private Cloud", "PublicIPv4:InUseAddress", "public-ip"],
     ["Amazon Virtual Private Cloud", "VpcEndpoint-Hours", "vpc-endpoint"], ["Amazon Elastic Load Balancing", "LoadBalancerUsage", "load-balancer"],
     [RDS, "InstanceUsage:db.t3.micro", "databases"], [RDS, "ExtendedSupport:Yr1-Yr2:PostgreSQL11", "extended-support"],
+    [RDS, "RDS:ChargedBackupUsage", "database-backups"], [RDS, "USE2-Aurora:BackupUsage", "database-backups"], [RDS, "RDS:GP3-Storage", "databases"], ["Amazon Neptune", "BackupUsage", "database-backups"],
     ["Amazon Elastic Container Service for Kubernetes", "AmazonEKS-Hours:perCluster", "eks"], ["Amazon Elastic Kubernetes Service", "AmazonEKS-Hours:extendedSupport", "extended-support"],
     ["Amazon Elastic Container Service", "Fargate-vCPU-Hours:perCPU", "fargate"], ["Amazon EC2 Container Registry (ECR)", "TimedStorage-ByteHrs", "ecr"],
     ["Claude Sonnet 5 (Amazon Bedrock Edition)", "USE1-MP:USE1_OutputTokenCount-Units", "bedrock"], ["AmazonCloudWatch", "CW:AlarmMonitorUsage", "cloudwatch"],
@@ -49,6 +50,13 @@ test("each AWS charge gets the right explanation", () => {
     ["Amazon Registrar", "domain", "domains"], ["Savings Plans for AWS Compute usage", "ComputeSP:1yrNoUpfront", "savings-plans"], ["AWS Support (Business)", "Dollar", "support"],
   ];
   for (const [service, usage, id] of cases) assert.equal(buildBill([cost(service, usage, 5)], [], DECEMBER).lines[0]!.id, id, `${service} ${usage}`);
+});
+
+test("backups left behind by a deleted database aren't described as a running database", () => {
+  const { rows } = describe([cost(RDS, "RDS:ChargedBackupUsage", 19)], [cost(RDS, "RDS:ChargedBackupUsage", 19)]);
+  assert.equal(rows[0]!.name, "Database backups");
+  assert.match(rows[0]!.text, /until you delete them, even if the database is gone/);
+  assert.doesNotMatch(rows[0]!.text, /run all day/);
 });
 
 test("explanations have unique ids and point to real checks", () => {

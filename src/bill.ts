@@ -75,6 +75,7 @@ export const KINDS: Kind[] = [
   { id: "cpu-credits", usage: /CPUCredits/, service: /EC2|Elastic Compute/, name: "Extra processor time (CPU credits)", what: "Small \"T\" servers cost more when they stay busy. A bigger size may be cheaper." },
   { id: "servers", service: /Elastic Compute Cloud/, usage: /BoxUsage|SpotUsage|DedicatedUsage|HostUsage|HeavyUsage|HostBoxUsage|Reservation/, name: "Servers (EC2)", what: "You pay for all the time they're on, busy or not. Stopping one stops this charge, but not the one for its disk.", check: "ec2.expensive_instances" },
   // Databases
+  { id: "database-backups", service: /Relational Database|Neptune|DocumentDB/, usage: /BackupUsage|SnapshotUsage/i, name: "Database backups", what: "Backups beyond the free amount. Snapshots you made stay until you delete them, even if the database is gone." },
   { id: "databases", service: /Relational Database/, name: "Databases (RDS)", what: "Most run all day, so expect this every month.", part: [/InstanceUsage|Multi-AZUsage|Multi-AZClusterUsage/, "is for keeping them running, used or not"], check: "rds.idle_instances" },
   { id: "neptune", service: /Neptune/, name: "Graph databases (Neptune)", what: "Databases built for connected data. You pay for all the time they're running, plus storage and requests.", part: [/InstanceUsage/, "is for keeping them running, used or not"] },
   { id: "documentdb", service: /DocumentDB/, name: "Databases (DocumentDB)", what: "You pay for all the time they're running, plus storage." },
